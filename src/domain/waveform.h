@@ -21,11 +21,13 @@ namespace acr {
     };
 
     // out の容量を再利用して描画する。結果は out.lines。
+    // gain は表示だけの縦の拡大率。はみ出した分は上下端に張り付く。
     void render_braille_waveform(const std::vector<WaveBucket>& buckets,
                                  int cols,
                                  int rows,
                                  WaveformStyle style,
-                                 WaveformRenderBuffer& out);
+                                 WaveformRenderBuffer& out,
+                                 float gain = 1.0f);
 
     // buckets(時間順のエンベロープ)を cols x rows の文字セルに、
     // Unicode 点字(U+2800〜)で描く値返しの便利 API。ホットパスでは上を使う。

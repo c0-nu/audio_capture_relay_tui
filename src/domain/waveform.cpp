@@ -47,7 +47,8 @@ namespace acr {
                                  int cols,
                                  int rows,
                                  WaveformStyle style,
-                                 WaveformRenderBuffer& out) {
+                                 WaveformRenderBuffer& out,
+                                 float gain) {
         if (cols <= 0 || rows <= 0) {
             out.cells.clear();
             out.lines.clear();
@@ -68,7 +69,7 @@ namespace acr {
 
         // 振幅 -> 画面 y。+1.0 が上端、-1.0 が下端。
         auto y_of = [&](float v) {
-            v = std::clamp(v, -1.0f, 1.0f);
+            v = std::clamp(v * gain, -1.0f, 1.0f);
             int y = static_cast<int>(std::lround((1.0f - (v + 1.0f) * 0.5f) * (pixel_h - 1)));
             return std::clamp(y, 0, pixel_h - 1);
         };

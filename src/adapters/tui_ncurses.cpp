@@ -1,5 +1,6 @@
 #include "adapters/tui_ncurses.h"
 
+#include "domain/display_gain.h"
 #include "domain/meter_display.h"
 #include "domain/oscilloscope.h"
 #include "domain/screen_layout.h"
@@ -33,6 +34,8 @@ namespace acr {
             bool details = false;
             bool frozen = false; // 主表示の更新を止めて眺める。音とメーターは止めない
             int scope_timebase = SCOPE_DEFAULT_TIMEBASE; // SCOPE_TIMEBASES_MS の添字
+            int gain_level = DISPLAY_GAIN_DEFAULT;       // 主表示の縦の拡大(波形とオシロで共通)
+            float auto_gain = 0.0f;                      // auto のときの現在値。0 は未決定
         };
 
         // 主表示が描画間で使い回すバッファ。20fps のループでヒープ確保を繰り返さないよう保持する。
@@ -103,6 +106,10 @@ namespace acr {
                     st.muted.store(!st.muted.load());
                 } else if (ch == 'v' || ch == 'V') {
                     vs.view = next_view(vs.view);
+                } else if (vs.view != ViewKind::Hidden && (ch == '{' || ch == '}')) {
+                    vs.gain_level = ch == '}' ? display_gain_up(vs.gain_level) : display_gain_down(vs.gain_level);
+                    // auto に入り直したら、ゆっくり上げずに目標へ飛ばす。
+                    if (!display_gain_is_auto(vs.gain_level)) vs.auto_gain = 0.0f;
                 } else if (vs.view == ViewKind::Scope && ch == '[') {
                     vs.scope_timebase = std::max(0, vs.scope_timebase - 1);
                 } else if (vs.view == ViewKind::Scope && ch == ']') {
@@ -282,15 +289,24 @@ namespace acr {
             }
         }
 
-        void draw_waveform(const ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf) {
+        // 描く直前のバケット列から、今回使う縦の拡大率を決める(auto ならここで 1 フレーム進める)。
+        float applied_gain(ViewState& vs, const std::vector<WaveBucket>& buckets, float dt_seconds) {
+            if (!display_gain_is_auto(vs.gain_level)) return display_gain_fixed(vs.gain_level);
+            vs.auto_gain = auto_gain_step(vs.auto_gain, wave_peak(buckets), dt_seconds);
+            return vs.auto_gain;
+        }
+
+        void draw_waveform(ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf, float dt) {
+            const float gain = applied_gain(vs, buf.wave, dt);
             draw_rule(l.view_title_row, cols,
-                      std::string("waveform (mono) [") + waveform_style_name(vs.style) + "]"
+                      std::string("waveform (mono) [") + waveform_style_name(vs.style) + "] ["
+                      + display_gain_label(vs.gain_level, gain) + "]"
                       + (vs.frozen ? " [frozen]" : ""));
-            render_braille_waveform(buf.wave, std::max(1, cols - 1), l.view_body_rows, vs.style, buf.render);
+            render_braille_waveform(buf.wave, std::max(1, cols - 1), l.view_body_rows, vs.style, buf.render, gain);
             draw_braille(l, buf.render);
         }
 
-        void draw_scope(const ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf) {
+        void draw_scope(ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf, float dt) {
             const int width = std::max(1, cols - 1);
             const int ms = SCOPE_TIMEBASES_MS[vs.scope_timebase];
             const auto window = static_cast<std::size_t>(frames_per_ms_span(ms));
@@ -298,20 +314,23 @@ namespace acr {
             const ScopeTrigger trig = make_scope_buckets(buf.samples, window,
                                                          static_cast<std::size_t>(width) * 2, buf.scope);
 
+            const float gain = applied_gain(vs, buf.scope, dt);
+
             std::ostringstream title;
-            title << "scope (mono) " << ms << "ms [" << waveform_style_name(vs.style) << "]";
+            title << "scope (mono) " << ms << "ms [" << waveform_style_name(vs.style) << "] ["
+                  << display_gain_label(vs.gain_level, gain) << "]";
             if (!trig.triggered) title << " [no trigger]";
             if (vs.frozen) title << " [frozen]";
             draw_rule(l.view_title_row, cols, title.str());
 
-            render_braille_waveform(buf.scope, width, l.view_body_rows, vs.style, buf.render);
+            render_braille_waveform(buf.scope, width, l.view_body_rows, vs.style, buf.render, gain);
             draw_braille(l, buf.render);
         }
 
-        void draw_view(const ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf) {
+        void draw_view(ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf, float dt) {
             switch (vs.view) {
-            case ViewKind::Waveform: draw_waveform(vs, l, cols, buf); return;
-            case ViewKind::Scope: draw_scope(vs, l, cols, buf); return;
+            case ViewKind::Waveform: draw_waveform(vs, l, cols, buf, dt); return;
+            case ViewKind::Scope: draw_scope(vs, l, cols, buf, dt); return;
             case ViewKind::Hidden: break;
             }
             draw_rule(l.view_title_row, cols, "view hidden (v to cycle)");
@@ -322,7 +341,7 @@ namespace acr {
             std::string s = "q quit  ";
             if (st.relay_enabled) s += "+/- volume  m mute  ";
             s += "v view  ";
-            if (vs.view != ViewKind::Hidden) s += "s style  ";
+            if (vs.view != ViewKind::Hidden) s += "s style  { } gain  ";
             if (vs.view == ViewKind::Scope) s += "[ ] time  ";
             s += "p freeze  d details";
             return s;
@@ -340,9 +359,14 @@ namespace acr {
 
         ViewBuffers view_buffers;
         bool was_frozen = false;
+        auto last_frame = std::chrono::steady_clock::now();
 
         while (st.is_running()) {
             handle_keys(st, vs);
+
+            const auto now = std::chrono::steady_clock::now();
+            const float dt = std::chrono::duration<float>(now - last_frame).count();
+            last_frame = now;
 
             // 止めている間は写し直さない(手元のデータで描き直す)。
             if (vs.frozen && !was_frozen) take_all_snapshots(st, view_buffers);
@@ -379,7 +403,7 @@ namespace acr {
             for (int i = 0; i < l.details_rows; ++i) {
                 draw_text(l.details_row + i, 0, cols, details[static_cast<std::size_t>(i)]);
             }
-            draw_view(vs, l, cols, view_buffers);
+            draw_view(vs, l, cols, view_buffers, dt);
             draw_text(l.footer_row, 0, cols, footer_text(st, vs));
 
             refresh();

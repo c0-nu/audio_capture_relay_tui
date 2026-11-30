@@ -105,6 +105,10 @@ Press `s` to switch at any time. The style applies to the oscilloscope as well.
 | `waveform` | the last 4 seconds, mono |
 | `scope` | the last few milliseconds, mono, aligned on a rising zero crossing so periodic sounds stand still. `[` / `]` change the time span (5 / 10 / 20 / 50 / 100 ms). The title says `[no trigger]` when nothing could be aligned (silence, noise) |
 
+Quiet sources can be blown up on screen with `{` / `}` without touching the sound.
+`auto` fits the recent peak to about 80% of the height (up to x64); it shrinks at once
+when the sound gets louder and grows back slowly, so the picture does not pump.
+
 ### Visualizing without relaying
 
 ```bash
@@ -136,6 +140,7 @@ sent to a headset), so it shows up in `--list` and can be selected with `--sourc
 | `v` | cycle the main view (waveform / scope / hidden) |
 | `s` | drawing style (envelope / line) |
 | `[` / `]` | scope time span, shorter / longer (scope only) |
+| `{` / `}` | display zoom: x1, x2, x4, x8, x16, then `auto` (display only — the sound is not touched) |
 | `p` or Space | freeze / unfreeze the main view (audio and meters keep running) |
 | `d` | show / hide details (device names, chunk size, drift-correction counters) |
 
