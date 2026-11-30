@@ -37,6 +37,12 @@ set(DOMAIN_SOURCES
     src/domain/waveform.cpp
 )
 
+# tiling/ … タイル型レイアウトの核(枠の木・矩形・保存形式)。acr にも依存しない。
+# いずれ別リポジトリへ切り出す前提で、ここだけで閉じている(標準ライブラリだけ)。
+add_library(tiling STATIC src/tiling/layout.cpp)
+target_include_directories(tiling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_options(tiling PRIVATE -Wall -Wextra -Wpedantic)
+
 add_library(acr_domain STATIC ${DOMAIN_SOURCES})
 target_include_directories(acr_domain PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(acr_domain PUBLIC Threads::Threads)
@@ -133,7 +139,13 @@ if(ACR_BUILD_TESTS)
     target_link_libraries(acr_tests PRIVATE acr_domain Catch2::Catch2WithMain)
     target_compile_options(acr_tests PRIVATE -Wall -Wextra -Wpedantic)
 
+    # tiling は acr と別のテスト。切り出すときにそのまま持っていける。
+    add_executable(tiling_tests tests/tiling/test_layout.cpp)
+    target_link_libraries(tiling_tests PRIVATE tiling Catch2::Catch2WithMain)
+    target_compile_options(tiling_tests PRIVATE -Wall -Wextra -Wpedantic)
+
     include(CTest)
     include(Catch)
     catch_discover_tests(acr_tests)
+    catch_discover_tests(tiling_tests)
 endif()
