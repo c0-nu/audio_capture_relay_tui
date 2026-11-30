@@ -31,6 +31,21 @@ TEST_CASE("足りているときはそのまま流す", "[output]") {
     CHECK(pad.last_l == 1000);
 }
 
+TEST_CASE("ドリフト補正の意図的な不足は補間して時間伸長する", "[output]") {
+    constexpr int output_frames = 5;
+    auto output = std::vector<std::int16_t>(static_cast<std::size_t>(output_frames) * CHANNELS, 0);
+    PaddingState pad;
+
+    auto input = std::vector<std::int16_t>{0, 100, 10, 110, 20, 120};
+    const auto fill = assemble_output(output, input, output_frames, pad, true);
+
+    CHECK(fill.padded_frames == 0);
+    CHECK(pad.starved_frames == 0);
+    CHECK(pad.last_l == 20);
+    // 端点を保持した線形補間: 左 0, 5, 10, 15, 20 / 右 100, 105, ...。
+    CHECK(output == std::vector<std::int16_t>{0, 100, 5, 105, 10, 110, 15, 115, 20, 120});
+}
+
 TEST_CASE("多めに取れた分は末尾をクロスフェードして捨てる", "[output]") {
     auto output = zeroed_output();
     PaddingState pad;

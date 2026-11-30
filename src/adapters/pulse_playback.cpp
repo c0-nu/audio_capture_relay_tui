@@ -158,11 +158,30 @@ namespace acr {
             st.drift_ms.store(decision.drift_ms);
 
             auto popped = st.ring.pop(static_cast<std::size_t>(decision.consume_frames), popped_buffer);
-            if (popped.underrun) st.underruns.fetch_add(1);
+            const bool intentional_underconsume = !popped.underrun
+                && popped.frames > 0
+                && popped.frames < static_cast<std::size_t>(chunk_frames);
+            if (intentional_underconsume) {
+                st.stretches.fetch_add(1);
+                st.stretch_frames.fetch_add(static_cast<std::size_t>(chunk_frames) - popped.frames);
+            }
+            const auto fill = assemble_output(output, popped_buffer, chunk_frames, pad,
+                                              intentional_underconsume);
 
-            const auto fill = assemble_output(output, popped_buffer, chunk_frames, pad);
-            // 枯れていないのに埋めた = ドリフト補正が 1 チャンク未満しか消費しなかった。
-            if (!popped.underrun && fill.padded_frames > 0) st.pads.fetch_add(1);
+            // 「判断した補正量」ではなく、実際の出力組み立てで増減した量を数える。
+            // リングが枯れた場合にも補正要求だけを数えると、音に起きたことと値がずれるため。
+            if (popped.frames > static_cast<std::size_t>(chunk_frames)) {
+                st.drops.fetch_add(1);
+                st.drop_frames.fetch_add(popped.frames - static_cast<std::size_t>(chunk_frames));
+            }
+            if (popped.underrun) {
+                st.underruns.fetch_add(1);
+                st.underrun_frames.fetch_add(static_cast<std::uint64_t>(fill.padded_frames));
+            } else if (fill.padded_frames > 0) {
+                // 枯れていないのに埋めた = ドリフト補正が 1 チャンク未満しか消費しなかった。
+                st.pads.fetch_add(1);
+                st.pad_frames.fetch_add(static_cast<std::uint64_t>(fill.padded_frames));
+            }
             apply_volume(output, st.paused.load(), st.muted.load(), st.volume.load());
 
             if (pa_simple_write(play, output.data(), output.size() * sizeof(int16_t), &error) < 0) {

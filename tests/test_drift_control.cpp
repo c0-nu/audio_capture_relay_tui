@@ -113,7 +113,7 @@ TEST_CASE("リングの予備を割る排出は見送る", "[drift]") {
     const auto d = drift.update(guarded_ring, deep_out);
     CHECK(d.raised_target);
     CHECK(d.drift_ms > 0);             // 排出したい誤差はある
-    CHECK(d.consume_frames == CHUNK);  // だが予備を割るので見送う
+    CHECK(d.consume_frames == CHUNK);  // だが予備を割るので見送る
 }
 
 TEST_CASE("恒常的に溜まっていれば多めに消費する", "[drift]") {

@@ -49,8 +49,10 @@ namespace acr {
                 ? " floor=" + std::to_string(std::lround(frames_to_ms(static_cast<double>(st.effective_target_frames.load())))) + "ms"
                 : "")
             << " drift=" << st.drift_ms.load() << "ms"
-            << " underruns=" << st.underruns.load()
-            << " pads=" << st.pads.load()
+            << " stretch=" << st.stretches.load() << "/" << st.stretch_frames.load() << "f"
+            << " drops=" << st.drops.load() << "/" << st.drop_frames.load() << "f"
+            << " pads=" << st.pads.load() << "/" << st.pad_frames.load() << "f"
+            << " underruns=" << st.underruns.load() << "/" << st.underrun_frames.load() << "f"
             << " overflow_trims=" << st.overflow_trims.load()
             << "        "
             << std::flush;

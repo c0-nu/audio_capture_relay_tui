@@ -31,13 +31,15 @@ namespace acr {
 
     // popped(リングから取れた分)から 1 チャンク分の出力を組み立てる。
     //  - 多めに取れていたら、余分は捨て際をクロスフェードして捨てる
-    //  - 足りなければ最後のサンプルで埋めつつ、PAD_FADE_FRAMES で 0 へ落とす
+    //  - 実アンダーランで足りなければ最後のサンプルで埋めつつ、PAD_FADE_FRAMES で 0 へ落とす
+    //  - ドリフト補正による意図的な不足なら、入力全体を線形補間して時間伸長する
     //  - 埋めたあとに実音声が戻ったら立ち上げる。ランプ長は**実際に減衰した分**に
     //    比例させる(1 フレームしか埋めていないなら減衰していないので掛けない)
     FillResult assemble_output(std::vector<std::int16_t>& output,
                                const std::vector<std::int16_t>& popped,
                                int chunk_frames,
-                               PaddingState& pad);
+                               PaddingState& pad,
+                               bool intentional_underconsume = false);
 
     // 出力音量。paused なら無音、muted なら 0 倍。
     void apply_volume(std::vector<std::int16_t>& output, bool paused, bool muted, float volume);
