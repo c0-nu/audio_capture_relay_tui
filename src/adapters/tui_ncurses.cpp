@@ -164,6 +164,7 @@ namespace acr {
             << " | drop " << st.drops.load() << "/" << st.drop_frames.load() << "f"
             << " | pad " << st.pads.load() << "/" << st.pad_frames.load() << "f"
             << " | underruns " << st.underruns.load() << "/" << st.underrun_frames.load() << "f"
+            << " | waits " << st.capture_waits.load()
             << " | overflow trims " << st.overflow_trims.load();
             draw_line(row++, cols, counters.str());
 

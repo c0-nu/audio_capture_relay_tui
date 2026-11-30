@@ -1,5 +1,6 @@
 #include "adapters/pulse_playback.h"
 
+#include "domain/capture_wait.h"
 #include "domain/drift_control.h"
 #include "domain/error_log.h"
 #include "domain/output_mix.h"
@@ -156,6 +157,22 @@ namespace acr {
             st.effective_target_frames.store(decision.effective_target_frames);
             st.raised_target.store(decision.raised_target);
             st.drift_ms.store(decision.drift_ms);
+
+            // リングが足りなくても、サーバ側に音が残っているうちは埋めずに capture を待つ。
+            // 負荷で止まった直後は capture の backlog が数 ms で届くので、ここで埋めると
+            // 埋め草がレイテンシとして残り、後で drop の連打になる(domain/capture_wait.h)。
+            const auto need_frames = static_cast<std::size_t>(decision.consume_frames);
+            if (st.ring.frames_buffered() < need_frames) {
+                const auto budget = capture_wait_budget_frames(downstream_frames, chunk_frames);
+                const auto deadline = std::chrono::steady_clock::now()
+                    + std::chrono::microseconds(1000000LL * budget / SAMPLE_RATE);
+                st.capture_waits.fetch_add(1);
+                while (st.is_running()
+                       && st.ring.frames_buffered() < need_frames
+                       && std::chrono::steady_clock::now() < deadline) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+            }
 
             auto popped = st.ring.pop(static_cast<std::size_t>(decision.consume_frames), popped_buffer);
             const bool intentional_underconsume = !popped.underrun

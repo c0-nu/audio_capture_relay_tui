@@ -53,6 +53,7 @@ namespace acr {
             << " drops=" << st.drops.load() << "/" << st.drop_frames.load() << "f"
             << " pads=" << st.pads.load() << "/" << st.pad_frames.load() << "f"
             << " underruns=" << st.underruns.load() << "/" << st.underrun_frames.load() << "f"
+            << " waits=" << st.capture_waits.load()
             << " overflow_trims=" << st.overflow_trims.load()
             << "        "
             << std::flush;

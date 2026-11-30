@@ -101,6 +101,7 @@ if(ACR_BUILD_TESTS)
     endif()
 
     add_executable(acr_tests
+        tests/test_capture_wait.cpp
         tests/test_drift_control.cpp
         tests/test_error_log.cpp
         tests/test_level_meter.cpp

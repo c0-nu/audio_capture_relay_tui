@@ -53,6 +53,8 @@ namespace acr {
         std::atomic<std::uint64_t> stretch_frames{0};           // frames gained by intentional time stretching
         std::atomic<std::uint64_t> drops{0};                   // times drift correction consumed beyond one chunk
         std::atomic<std::uint64_t> drop_frames{0};             // frames intentionally skipped by drift correction
+        // リングが足りず、埋める代わりに capture を待った回数(待った末に埋めたら underruns にも出る)。
+        std::atomic<std::uint64_t> capture_waits{0};
         std::atomic<std::uint64_t> overflow_trims{0};          // times the ring buffer hit its safety-net cap
 
         std::atomic<float> volume{1.0f};
