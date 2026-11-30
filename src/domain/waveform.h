@@ -1,5 +1,6 @@
 #pragma once
 
+#include "domain/braille_canvas.h"
 #include "domain/wave_history.h"
 
 #include <optional>
@@ -13,12 +14,8 @@ namespace acr {
         Line,     // 列ごとに代表サンプルを 1 点拾って繋ぐ。オシロ風の細い線
     };
 
-    // TUI が描画間で使い回す作業領域と出力。ホットパスなので、
-    // 不変値を返す通常のドメイン API の例外として in-place 書き込みにする。
-    struct WaveformRenderBuffer {
-        std::vector<unsigned char> cells;
-        std::vector<std::string> lines;
-    };
+    // TUI が描画間で使い回す作業領域と出力(点字キャンバスそのもの)。
+    using WaveformRenderBuffer = BrailleBuffer;
 
     // out の容量を再利用して描画する。結果は out.lines。
     // gain は表示だけの縦の拡大率。はみ出した分は上下端に張り付く。

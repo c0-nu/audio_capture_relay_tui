@@ -9,13 +9,6 @@ namespace acr {
 
     namespace {
 
-        constexpr unsigned char DOT_MAP[4][2] = {
-            {0x01, 0x08}, // dots 1,4
-            {0x02, 0x10}, // dots 2,5
-            {0x04, 0x20}, // dots 3,6
-            {0x40, 0x80}  // dots 7,8
-        };
-
         // 1 列が受け持つバケットの範囲。列がバケットより多いときも必ず 1 つは含む。
         struct Span {
             std::size_t begin = 0;
@@ -65,7 +58,7 @@ namespace acr {
         const int pixel_w = cols * 2;
         const int pixel_h = rows * 4;
 
-        out.cells.assign(static_cast<std::size_t>(rows) * static_cast<std::size_t>(cols), 0);
+        braille_begin(out, cols, rows);
 
         // 振幅 -> 画面 y。+1.0 が上端、-1.0 が下端。
         auto y_of = [&](float v) {
@@ -108,33 +101,13 @@ namespace acr {
                 else if (draw_bottom < prev_top) draw_bottom = prev_top;
             }
 
-            for (int y = draw_top; y <= draw_bottom; ++y) {
-                int cell_x = x / 2;
-                int cell_y = y / 4;
-                if (cell_x >= 0 && cell_x < cols && cell_y >= 0 && cell_y < rows) {
-                    out.cells[static_cast<std::size_t>(cell_y) * static_cast<std::size_t>(cols)
-                              + static_cast<std::size_t>(cell_x)] |= DOT_MAP[y % 4][x % 2];
-                }
-            }
+            for (int y = draw_top; y <= draw_bottom; ++y) braille_plot(out, cols, rows, x, y);
 
             prev_top = top;
             prev_bottom = bottom;
         }
 
-        for (int y = 0; y < rows; ++y) {
-            std::string& line = out.lines[static_cast<std::size_t>(y)];
-            line.clear();
-            line.reserve(static_cast<std::size_t>(cols) * 3);
-
-            for (int x = 0; x < cols; ++x) {
-                std::uint32_t code = 0x2800u
-                                   + out.cells[static_cast<std::size_t>(y) * static_cast<std::size_t>(cols)
-                                               + static_cast<std::size_t>(x)];
-                line.push_back(static_cast<char>(0xE0 | ((code >> 12) & 0x0F)));
-                line.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
-                line.push_back(static_cast<char>(0x80 | (code & 0x3F)));
-            }
-        }
+        braille_finish(out, cols, rows);
     }
 
     std::vector<std::string> make_braille_waveform(const std::vector<WaveBucket>& buckets,

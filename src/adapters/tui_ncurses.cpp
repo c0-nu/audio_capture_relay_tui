@@ -1,6 +1,7 @@
 #include "adapters/tui_ncurses.h"
 
 #include "domain/display_gain.h"
+#include "domain/lissajous.h"
 #include "domain/meter_display.h"
 #include "domain/oscilloscope.h"
 #include "domain/screen_layout.h"
@@ -31,6 +32,7 @@ namespace acr {
         struct ViewState {
             ViewKind view = ViewKind::Waveform;
             WaveformStyle style = WaveformStyle::Envelope; // 波形とオシロで共通
+            LissajousMode lissajous = LissajousMode::LeftRight; // リサージュでの s の切り替え先
             bool details = false;
             bool frozen = false; // 主表示の更新を止めて眺める。音とメーターは止めない
             int scope_timebase = SCOPE_DEFAULT_TIMEBASE; // SCOPE_TIMEBASES_MS の添字
@@ -42,7 +44,7 @@ namespace acr {
         // 止めている間はここを取り直さないので、描き方・時間軸・端末幅を変えても手元のデータで描き直せる。
         struct ViewBuffers {
             std::vector<WaveBucket> wave;      // 波形: WaveHistory の写し
-            std::vector<StereoFrame> samples;  // オシロ: SampleHistory の写し
+            std::vector<StereoFrame> samples;  // オシロ・リサージュ: SampleHistory の写し
             std::vector<WaveBucket> scope;     // オシロ: samples を列ごとに畳んだもの
             WaveformRenderBuffer render;
         };
@@ -51,7 +53,8 @@ namespace acr {
         void take_snapshot(const SharedState& st, ViewKind view, ViewBuffers& buf) {
             switch (view) {
             case ViewKind::Waveform: st.wave.snapshot(buf.wave); break;
-            case ViewKind::Scope: st.samples.snapshot(buf.samples, st.samples.capacity()); break;
+            case ViewKind::Scope:
+            case ViewKind::Lissajous: st.samples.snapshot(buf.samples, st.samples.capacity()); break;
             case ViewKind::Hidden: break;
             }
         }
@@ -115,7 +118,13 @@ namespace acr {
                 } else if (vs.view == ViewKind::Scope && ch == ']') {
                     vs.scope_timebase = std::min(SCOPE_TIMEBASE_COUNT - 1, vs.scope_timebase + 1);
                 } else if (ch == 's' || ch == 'S') {
-                    vs.style = vs.style == WaveformStyle::Envelope ? WaveformStyle::Line : WaveformStyle::Envelope;
+                    // s は主表示ごとに意味が違う。リサージュでは軸の取り方、波形とオシロでは描き方。
+                    if (vs.view == ViewKind::Lissajous) {
+                        vs.lissajous = vs.lissajous == LissajousMode::LeftRight ? LissajousMode::MidSide
+                                                                                : LissajousMode::LeftRight;
+                    } else {
+                        vs.style = vs.style == WaveformStyle::Envelope ? WaveformStyle::Line : WaveformStyle::Envelope;
+                    }
                 } else if (ch == 'p' || ch == 'P' || ch == ' ') {
                     vs.frozen = !vs.frozen;
                 } else if (ch == 'd' || ch == 'D') {
@@ -289,15 +298,15 @@ namespace acr {
             }
         }
 
-        // 描く直前のバケット列から、今回使う縦の拡大率を決める(auto ならここで 1 フレーム進める)。
-        float applied_gain(ViewState& vs, const std::vector<WaveBucket>& buckets, float dt_seconds) {
+        // 描くもののピークから、今回使う拡大率を決める(auto ならここで 1 フレーム進める)。
+        float applied_gain(ViewState& vs, float peak, float dt_seconds) {
             if (!display_gain_is_auto(vs.gain_level)) return display_gain_fixed(vs.gain_level);
-            vs.auto_gain = auto_gain_step(vs.auto_gain, wave_peak(buckets), dt_seconds);
+            vs.auto_gain = auto_gain_step(vs.auto_gain, peak, dt_seconds);
             return vs.auto_gain;
         }
 
         void draw_waveform(ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf, float dt) {
-            const float gain = applied_gain(vs, buf.wave, dt);
+            const float gain = applied_gain(vs, wave_peak(buf.wave), dt);
             draw_rule(l.view_title_row, cols,
                       std::string("waveform (mono) [") + waveform_style_name(vs.style) + "] ["
                       + display_gain_label(vs.gain_level, gain) + "]"
@@ -314,7 +323,7 @@ namespace acr {
             const ScopeTrigger trig = make_scope_buckets(buf.samples, window,
                                                          static_cast<std::size_t>(width) * 2, buf.scope);
 
-            const float gain = applied_gain(vs, buf.scope, dt);
+            const float gain = applied_gain(vs, wave_peak(buf.scope), dt);
 
             std::ostringstream title;
             title << "scope (mono) " << ms << "ms [" << waveform_style_name(vs.style) << "] ["
@@ -327,10 +336,21 @@ namespace acr {
             draw_braille(l, buf.render);
         }
 
+        void draw_lissajous(ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf, float dt) {
+            const float gain = applied_gain(vs, lissajous_peak(buf.samples, vs.lissajous), dt);
+            draw_rule(l.view_title_row, cols,
+                      std::string("lissajous [") + lissajous_mode_label(vs.lissajous) + "] ["
+                      + display_gain_label(vs.gain_level, gain) + "]"
+                      + (vs.frozen ? " [frozen]" : ""));
+            render_braille_lissajous(buf.samples, std::max(1, cols - 1), l.view_body_rows, vs.lissajous, gain, buf.render);
+            draw_braille(l, buf.render);
+        }
+
         void draw_view(ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf, float dt) {
             switch (vs.view) {
             case ViewKind::Waveform: draw_waveform(vs, l, cols, buf, dt); return;
             case ViewKind::Scope: draw_scope(vs, l, cols, buf, dt); return;
+            case ViewKind::Lissajous: draw_lissajous(vs, l, cols, buf, dt); return;
             case ViewKind::Hidden: break;
             }
             draw_rule(l.view_title_row, cols, "view hidden (v to cycle)");

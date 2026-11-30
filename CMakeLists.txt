@@ -19,12 +19,14 @@ set(DOMAIN_SOURCES
     src/domain/drift_control.cpp
     src/domain/error_log.cpp
     src/domain/level_meter.cpp
+    src/domain/lissajous.cpp
     src/domain/meter_display.cpp
     src/domain/oscilloscope.cpp
     src/domain/output_mix.cpp
     src/domain/pcm_ring.cpp
     src/domain/sample_history.cpp
     src/domain/screen_layout.cpp
+    src/domain/braille_canvas.cpp
     src/domain/device_match.cpp
     src/domain/display_gain.cpp
     src/domain/splice.cpp
@@ -111,6 +113,7 @@ if(ACR_BUILD_TESTS)
         tests/test_drift_control.cpp
         tests/test_error_log.cpp
         tests/test_level_meter.cpp
+        tests/test_lissajous.cpp
         tests/test_meter_display.cpp
         tests/test_oscilloscope.cpp
         tests/test_output_mix.cpp

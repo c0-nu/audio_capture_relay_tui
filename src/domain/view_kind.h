@@ -9,12 +9,13 @@ namespace acr {
     enum class ViewKind {
         Waveform, // 数秒分の波形(WaveHistory)
         Scope,    // 直近の生信号をトリガで揃えて描く(SampleHistory)
+        Lissajous,// L / R を x / y に取って点で打つ(SampleHistory)
         Hidden,   // 何も描かない
     };
 
     ViewKind next_view(ViewKind v);
 
-    // 表示・CLI 用の名前("waveform" / "scope" / "none")。
+    // 表示・CLI 用の名前("waveform" / "scope" / "lissajous" / "none")。
     const char* view_kind_name(ViewKind v);
 
     std::optional<ViewKind> parse_view_kind(const std::string& s);

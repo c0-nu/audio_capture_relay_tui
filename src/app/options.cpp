@@ -23,7 +23,7 @@ namespace acr {
         << "  --chunk-ms MS           Read/write chunk size. Default: 20.\n"
         << "  --no-relay             Only capture and visualize. No playback stream is created.\n"
         << "  --no-tui               Print plain status instead of full-screen TUI.\n"
-        << "  --view VIEW            Initial main view: waveform (default), scope, or none.\n"
+        << "  --view VIEW            Initial main view: waveform (default), scope, lissajous, or none.\n"
         << "                         Cycle at runtime with v.\n"
         << "  --no-waveform          Same as --view none.\n"
         << "  --waveform-style STYLE  envelope (default) or line. Switchable at runtime with s.\n"
@@ -126,7 +126,7 @@ namespace acr {
                 if (!v) return usage_error();
                 auto view = parse_view_kind(*v);
                 if (!view) {
-                    std::cerr << "Unknown view: " << *v << " (expected waveform, scope, or none)\n";
+                    std::cerr << "Unknown view: " << *v << " (expected waveform, scope, lissajous, or none)\n";
                     return usage_error();
                 }
                 opt.view = *view;

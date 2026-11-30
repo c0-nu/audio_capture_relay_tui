@@ -5,7 +5,8 @@ namespace acr {
     ViewKind next_view(ViewKind v) {
         switch (v) {
         case ViewKind::Waveform: return ViewKind::Scope;
-        case ViewKind::Scope: return ViewKind::Hidden;
+        case ViewKind::Scope: return ViewKind::Lissajous;
+        case ViewKind::Lissajous: return ViewKind::Hidden;
         case ViewKind::Hidden: break;
         }
         return ViewKind::Waveform;
@@ -15,6 +16,7 @@ namespace acr {
         switch (v) {
         case ViewKind::Waveform: return "waveform";
         case ViewKind::Scope: return "scope";
+        case ViewKind::Lissajous: return "lissajous";
         case ViewKind::Hidden: break;
         }
         return "none";
@@ -23,6 +25,7 @@ namespace acr {
     std::optional<ViewKind> parse_view_kind(const std::string& s) {
         if (s == "waveform") return ViewKind::Waveform;
         if (s == "scope") return ViewKind::Scope;
+        if (s == "lissajous") return ViewKind::Lissajous;
         if (s == "none") return ViewKind::Hidden;
         return std::nullopt;
     }
