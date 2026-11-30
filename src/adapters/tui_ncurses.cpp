@@ -5,6 +5,7 @@
 #include "domain/meter_display.h"
 #include "domain/oscilloscope.h"
 #include "domain/screen_layout.h"
+#include "domain/spectrum.h"
 #include "domain/text_util.h"
 #include "domain/waveform.h"
 
@@ -33,6 +34,7 @@ namespace acr {
             ViewKind view = ViewKind::Waveform;
             WaveformStyle style = WaveformStyle::Envelope; // 波形とオシロで共通
             LissajousMode lissajous = LissajousMode::LeftRight; // リサージュでの s の切り替え先
+            SpectrumStyle spectrum = SpectrumStyle::Bars;       // スペクトラムでの s の切り替え先
             bool details = false;
             bool frozen = false; // 主表示の更新を止めて眺める。音とメーターは止めない
             int scope_timebase = SCOPE_DEFAULT_TIMEBASE; // SCOPE_TIMEBASES_MS の添字
@@ -46,6 +48,10 @@ namespace acr {
             std::vector<WaveBucket> wave;      // 波形: WaveHistory の写し
             std::vector<StereoFrame> samples;  // オシロ・リサージュ: SampleHistory の写し
             std::vector<WaveBucket> scope;     // オシロ: samples を列ごとに畳んだもの
+            SpectrumAnalyzer analyzer;         // スペクトラム: 窓関数と FFT の作業領域
+            std::vector<float> bins;           // スペクトラム: ビンごとの振幅
+            std::vector<float> columns;        // スペクトラム: ドット列ごとの振幅
+            std::vector<float> held_db;        // スペクトラム: ゆっくり落とした表示値(dB)
             WaveformRenderBuffer render;
         };
 
@@ -54,7 +60,8 @@ namespace acr {
             switch (view) {
             case ViewKind::Waveform: st.wave.snapshot(buf.wave); break;
             case ViewKind::Scope:
-            case ViewKind::Lissajous: st.samples.snapshot(buf.samples, st.samples.capacity()); break;
+            case ViewKind::Lissajous:
+            case ViewKind::Spectrum: st.samples.snapshot(buf.samples, st.samples.capacity()); break;
             case ViewKind::Hidden: break;
             }
         }
@@ -118,10 +125,12 @@ namespace acr {
                 } else if (vs.view == ViewKind::Scope && ch == ']') {
                     vs.scope_timebase = std::min(SCOPE_TIMEBASE_COUNT - 1, vs.scope_timebase + 1);
                 } else if (ch == 's' || ch == 'S') {
-                    // s は主表示ごとに意味が違う。リサージュでは軸の取り方、波形とオシロでは描き方。
+                    // s は主表示ごとに意味が違う。リサージュでは軸の取り方、それ以外では描き方。
                     if (vs.view == ViewKind::Lissajous) {
                         vs.lissajous = vs.lissajous == LissajousMode::LeftRight ? LissajousMode::MidSide
                                                                                 : LissajousMode::LeftRight;
+                    } else if (vs.view == ViewKind::Spectrum) {
+                        vs.spectrum = vs.spectrum == SpectrumStyle::Bars ? SpectrumStyle::Line : SpectrumStyle::Bars;
                     } else {
                         vs.style = vs.style == WaveformStyle::Envelope ? WaveformStyle::Line : WaveformStyle::Envelope;
                     }
@@ -346,11 +355,40 @@ namespace acr {
             draw_braille(l, buf.render);
         }
 
+        void draw_spectrum(ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf, float dt) {
+            const int width = std::max(1, cols - 1);
+            // 高さに余裕があれば最下行を周波数の目盛りにする。
+            const bool axis = l.view_body_rows >= 4;
+            const int plot_rows = axis ? l.view_body_rows - 1 : l.view_body_rows;
+
+            buf.analyzer.analyze(buf.samples, buf.bins);
+            spectrum_columns(buf.bins, width * 2, buf.columns);
+            // 止めている間は落とさない(止めた時点の表示を保つ)。
+            hold_spectrum(buf.held_db, buf.columns, vs.frozen ? 0.0f : dt);
+
+            float peak = 0.0f;
+            for (float a : buf.columns) peak = std::max(peak, a);
+            const float gain = applied_gain(vs, peak, dt);
+
+            draw_rule(l.view_title_row, cols,
+                      std::string("spectrum (mono) [") + spectrum_style_name(vs.spectrum) + "] ["
+                      + display_gain_label(vs.gain_level, gain) + "]"
+                      + (vs.frozen ? " [frozen]" : ""));
+            render_braille_spectrum(buf.held_db, width, plot_rows, vs.spectrum, gain, buf.render);
+            draw_braille(l, buf.render);
+            if (axis) {
+                color_on(COLOR_INFO);
+                mvaddstr(l.view_body_row + plot_rows, 0, spectrum_axis(width).c_str());
+                color_off(COLOR_INFO);
+            }
+        }
+
         void draw_view(ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf, float dt) {
             switch (vs.view) {
             case ViewKind::Waveform: draw_waveform(vs, l, cols, buf, dt); return;
             case ViewKind::Scope: draw_scope(vs, l, cols, buf, dt); return;
             case ViewKind::Lissajous: draw_lissajous(vs, l, cols, buf, dt); return;
+            case ViewKind::Spectrum: draw_spectrum(vs, l, cols, buf, dt); return;
             case ViewKind::Hidden: break;
             }
             draw_rule(l.view_title_row, cols, "view hidden (v to cycle)");

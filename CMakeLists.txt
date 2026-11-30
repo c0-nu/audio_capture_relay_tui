@@ -29,6 +29,7 @@ set(DOMAIN_SOURCES
     src/domain/braille_canvas.cpp
     src/domain/device_match.cpp
     src/domain/display_gain.cpp
+    src/domain/spectrum.cpp
     src/domain/splice.cpp
     src/domain/text_util.cpp
     src/domain/view_kind.cpp
@@ -122,6 +123,7 @@ if(ACR_BUILD_TESTS)
         tests/test_screen_layout.cpp
         tests/test_device_match.cpp
         tests/test_display_gain.cpp
+        tests/test_spectrum.cpp
         tests/test_splice.cpp
         tests/test_text_util.cpp
         tests/test_view_kind.cpp

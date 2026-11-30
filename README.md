@@ -78,7 +78,7 @@ cd packaging && makepkg -si
 ./build/audio_capture_relay --sink hdmi     # choose the output sink
 ./build/audio_capture_relay --no-relay      # capture and visualize only, no playback
 ./build/audio_capture_relay --no-tui        # one-line status instead of the TUI
-./build/audio_capture_relay --view scope    # start with the oscilloscope (waveform / scope / lissajous / none)
+./build/audio_capture_relay --view scope    # start with the oscilloscope (waveform / scope / lissajous / spectrum / none)
 ./build/audio_capture_relay --details       # start with the details panel open
 ```
 
@@ -97,14 +97,15 @@ Press `s` to switch at any time. The style applies to the oscilloscope as well.
 
 ### Main views
 
-`v` cycles the main view: **waveform → scope → lissajous → hidden**. Start in a given one with
-`--view waveform|scope|lissajous|none` (`--no-waveform` is the same as `--view none`).
+`v` cycles the main view: **waveform → scope → lissajous → spectrum → hidden**. Start in a given one with
+`--view waveform|scope|lissajous|spectrum|none` (`--no-waveform` is the same as `--view none`).
 
 | View | Shows |
 |---|---|
 | `waveform` | the last 4 seconds, mono |
 | `scope` | the last few milliseconds, mono, aligned on a rising zero crossing so periodic sounds stand still. `[` / `]` change the time span (5 / 10 / 20 / 50 / 100 ms). The title says `[no trigger]` when nothing could be aligned (silence, noise) |
 | `lissajous` | the last 50 ms as dots, left channel on x and right on y. `s` switches to mid/side axes (x = L−R, y = L+R, as on a goniometer): mono is a vertical line, a wide stereo image is a round cloud, out-of-phase material lies along the horizontal axis |
+| `spectrum` | a 4096-point FFT (about 85 ms, mono) on a log frequency axis from 20 Hz to 20 kHz, −90 to 0 dBFS (a full-scale sine reaches the top). Bars jump up at once and fall at 30 dB/s so they can be read. `s` switches between filled bars and an outline |
 
 Quiet sources can be blown up on screen with `{` / `}` without touching the sound.
 `auto` fits the recent peak to about 80% of the height (up to x64); it shrinks at once
@@ -138,8 +139,8 @@ sent to a headset), so it shows up in `--list` and can be selected with `--sourc
 | `q` | quit |
 | `+` / `-` | software volume |
 | `m` | mute / unmute |
-| `v` | cycle the main view (waveform / scope / lissajous / hidden) |
-| `s` | drawing style (envelope / line); on the Lissajous view, the axes (L/R or mid/side) |
+| `v` | cycle the main view (waveform / scope / lissajous / spectrum / hidden) |
+| `s` | drawing style (envelope / line, or bars / line on the spectrum); on the Lissajous view, the axes (L/R or mid/side) |
 | `[` / `]` | scope time span, shorter / longer (scope only) |
 | `{` / `}` | display zoom: x1, x2, x4, x8, x16, then `auto` (display only — the sound is not touched) |
 | `p` or Space | freeze / unfreeze the main view (audio and meters keep running) |
