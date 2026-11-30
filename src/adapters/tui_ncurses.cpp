@@ -1,6 +1,7 @@
 #include "adapters/tui_ncurses.h"
 
 #include "domain/meter_display.h"
+#include "domain/oscilloscope.h"
 #include "domain/screen_layout.h"
 #include "domain/text_util.h"
 #include "domain/waveform.h"
@@ -27,11 +28,36 @@ namespace acr {
 
         // 表示スレッドだけが持つ状態。他のスレッドは知らなくてよいので SharedState に置かない。
         struct ViewState {
-            bool show_view = true;
-            WaveformStyle style = WaveformStyle::Envelope;
+            ViewKind view = ViewKind::Waveform;
+            WaveformStyle style = WaveformStyle::Envelope; // 波形とオシロで共通
             bool details = false;
             bool frozen = false; // 主表示の更新を止めて眺める。音とメーターは止めない
+            int scope_timebase = SCOPE_DEFAULT_TIMEBASE; // SCOPE_TIMEBASES_MS の添字
         };
+
+        // 主表示が描画間で使い回すバッファ。20fps のループでヒープ確保を繰り返さないよう保持する。
+        // 止めている間はここを取り直さないので、描き方・時間軸・端末幅を変えても手元のデータで描き直せる。
+        struct ViewBuffers {
+            std::vector<WaveBucket> wave;      // 波形: WaveHistory の写し
+            std::vector<StereoFrame> samples;  // オシロ: SampleHistory の写し
+            std::vector<WaveBucket> scope;     // オシロ: samples を列ごとに畳んだもの
+            WaveformRenderBuffer render;
+        };
+
+        // 表示中の主表示が読む履歴だけを写す。
+        void take_snapshot(const SharedState& st, ViewKind view, ViewBuffers& buf) {
+            switch (view) {
+            case ViewKind::Waveform: st.wave.snapshot(buf.wave); break;
+            case ViewKind::Scope: st.samples.snapshot(buf.samples, st.samples.capacity()); break;
+            case ViewKind::Hidden: break;
+            }
+        }
+
+        // 止めた瞬間は全部写す。止めたまま v で切り替えても、同じ時点の絵になるように。
+        void take_all_snapshots(const SharedState& st, ViewBuffers& buf) {
+            st.wave.snapshot(buf.wave);
+            st.samples.snapshot(buf.samples, st.samples.capacity());
+        }
 
         void init_screen() {
             setlocale(LC_ALL, "");
@@ -76,8 +102,11 @@ namespace acr {
                 } else if (st.relay_enabled && (ch == 'm' || ch == 'M')) {
                     st.muted.store(!st.muted.load());
                 } else if (ch == 'v' || ch == 'V') {
-                    // 主表示はいまは波形だけなので、出す / 隠すの 2 択。ビジュアライザが増えたらここで巡回させる。
-                    vs.show_view = !vs.show_view;
+                    vs.view = next_view(vs.view);
+                } else if (vs.view == ViewKind::Scope && ch == '[') {
+                    vs.scope_timebase = std::max(0, vs.scope_timebase - 1);
+                } else if (vs.view == ViewKind::Scope && ch == ']') {
+                    vs.scope_timebase = std::min(SCOPE_TIMEBASE_COUNT - 1, vs.scope_timebase + 1);
                 } else if (ch == 's' || ch == 'S') {
                     vs.style = vs.style == WaveformStyle::Envelope ? WaveformStyle::Line : WaveformStyle::Envelope;
                 } else if (ch == 'p' || ch == 'P' || ch == ' ') {
@@ -247,29 +276,56 @@ namespace acr {
             return lines;
         }
 
-        void draw_view(SharedState& st,
-                       const ViewState& vs,
-                       const ScreenLayout& l,
-                       int cols,
-                       std::vector<WaveBucket>& buckets,
-                       WaveformRenderBuffer& render_buffer) {
-            if (!vs.show_view) {
-                draw_rule(l.view_title_row, cols, "view hidden (v to show)");
-                return;
+        void draw_braille(const ScreenLayout& l, const WaveformRenderBuffer& render) {
+            for (int i = 0; i < static_cast<int>(render.lines.size()) && i < l.view_body_rows; ++i) {
+                mvaddstr(l.view_body_row + i, 0, render.lines[static_cast<std::size_t>(i)].c_str());
             }
+        }
 
+        void draw_waveform(const ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf) {
             draw_rule(l.view_title_row, cols,
                       std::string("waveform (mono) [") + waveform_style_name(vs.style) + "]"
                       + (vs.frozen ? " [frozen]" : ""));
+            render_braille_waveform(buf.wave, std::max(1, cols - 1), l.view_body_rows, vs.style, buf.render);
+            draw_braille(l, buf.render);
+        }
 
-            // 止めている間は履歴を取り直さない。描き方の切り替えや端末のリサイズは、
-            // 手元に残っているバケットで描き直せる。
-            if (!vs.frozen) st.wave.snapshot(buckets);
+        void draw_scope(const ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf) {
+            const int width = std::max(1, cols - 1);
+            const int ms = SCOPE_TIMEBASES_MS[vs.scope_timebase];
+            const auto window = static_cast<std::size_t>(frames_per_ms_span(ms));
+            // 点字 1 セルは横 2 ドットなので、ドット列と同じ数に畳めば 1 列 = 1 バケットになる。
+            const ScopeTrigger trig = make_scope_buckets(buf.samples, window,
+                                                         static_cast<std::size_t>(width) * 2, buf.scope);
 
-            render_braille_waveform(buckets, std::max(1, cols - 1), l.view_body_rows, vs.style, render_buffer);
-            for (int i = 0; i < static_cast<int>(render_buffer.lines.size()) && i < l.view_body_rows; ++i) {
-                mvaddstr(l.view_body_row + i, 0, render_buffer.lines[static_cast<std::size_t>(i)].c_str());
+            std::ostringstream title;
+            title << "scope (mono) " << ms << "ms [" << waveform_style_name(vs.style) << "]";
+            if (!trig.triggered) title << " [no trigger]";
+            if (vs.frozen) title << " [frozen]";
+            draw_rule(l.view_title_row, cols, title.str());
+
+            render_braille_waveform(buf.scope, width, l.view_body_rows, vs.style, buf.render);
+            draw_braille(l, buf.render);
+        }
+
+        void draw_view(const ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf) {
+            switch (vs.view) {
+            case ViewKind::Waveform: draw_waveform(vs, l, cols, buf); return;
+            case ViewKind::Scope: draw_scope(vs, l, cols, buf); return;
+            case ViewKind::Hidden: break;
             }
+            draw_rule(l.view_title_row, cols, "view hidden (v to cycle)");
+        }
+
+        // キー一覧。主表示によって効くキーが違うので、毎回組み立てる。
+        std::string footer_text(const SharedState& st, const ViewState& vs) {
+            std::string s = "q quit  ";
+            if (st.relay_enabled) s += "+/- volume  m mute  ";
+            s += "v view  ";
+            if (vs.view != ViewKind::Hidden) s += "s style  ";
+            if (vs.view == ViewKind::Scope) s += "[ ] time  ";
+            s += "p freeze  d details";
+            return s;
         }
 
     } // namespace
@@ -278,20 +334,20 @@ namespace acr {
         init_screen();
 
         ViewState vs;
-        vs.show_view = initial.show_view;
+        vs.view = initial.view;
         vs.style = initial.waveform_style;
         vs.details = initial.details;
 
-        // 20fps の描画ループでヒープ確保を繰り返さないよう、呼び出し間で保持する。
-        std::vector<WaveBucket> wave_buckets;
-        WaveformRenderBuffer wave_render_buffer;
-
-        const char* footer = st.relay_enabled
-                             ? "q quit  +/- volume  m mute  v view  s style  p freeze  d details"
-                             : "q quit  v view  s style  p freeze  d details";
+        ViewBuffers view_buffers;
+        bool was_frozen = false;
 
         while (st.is_running()) {
             handle_keys(st, vs);
+
+            // 止めている間は写し直さない(手元のデータで描き直す)。
+            if (vs.frozen && !was_frozen) take_all_snapshots(st, view_buffers);
+            else if (!vs.frozen) take_snapshot(st, vs.view, view_buffers);
+            was_frozen = vs.frozen;
 
             erase();
 
@@ -323,8 +379,8 @@ namespace acr {
             for (int i = 0; i < l.details_rows; ++i) {
                 draw_text(l.details_row + i, 0, cols, details[static_cast<std::size_t>(i)]);
             }
-            draw_view(st, vs, l, cols, wave_buckets, wave_render_buffer);
-            draw_text(l.footer_row, 0, cols, footer);
+            draw_view(vs, l, cols, view_buffers);
+            draw_text(l.footer_row, 0, cols, footer_text(st, vs));
 
             refresh();
             std::this_thread::sleep_for(std::chrono::milliseconds(50));

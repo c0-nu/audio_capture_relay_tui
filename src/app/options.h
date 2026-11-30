@@ -1,6 +1,7 @@
 #pragma once
 
 #include "domain/relay_config.h"
+#include "domain/view_kind.h"
 #include "domain/waveform.h"
 
 #include <optional>
@@ -13,7 +14,7 @@ namespace acr {
         bool list = false;                // --list
         bool relay_enabled = true;        // --no-relay で false(取り込んで表示するだけ)
         bool tui = true;                  // --no-tui で false
-        bool waveform = true;             // --no-waveform で false(波形表示の初期値)
+        ViewKind view = ViewKind::Waveform; // --view(主表示の初期値)。--no-waveform は --view none と同じ
         WaveformStyle waveform_style = WaveformStyle::Envelope; // --waveform-style
         bool details = false;             // --details(TUI の詳細表示を開いた状態で始める)
         bool interactive_select = false;  // --select

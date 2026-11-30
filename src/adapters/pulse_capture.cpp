@@ -95,6 +95,7 @@ namespace acr {
             st.peak_r.store(analysis.peak_r);
             st.clip_ratio.store(analysis.clip_ratio);
             st.wave.append(analysis.mono);
+            st.samples.append(input, static_cast<std::size_t>(chunk_frames), analysis_vol);
 
             if (st.relay_enabled) {
                 auto pushed = st.ring.push(input, MAX_RING_FRAMES);

@@ -23,7 +23,9 @@ namespace acr {
         << "  --chunk-ms MS           Read/write chunk size. Default: 20.\n"
         << "  --no-relay             Only capture and visualize. No playback stream is created.\n"
         << "  --no-tui               Print plain status instead of full-screen TUI.\n"
-        << "  --no-waveform          Start with waveform hidden.\n"
+        << "  --view VIEW            Initial main view: waveform (default), scope, or none.\n"
+        << "                         Cycle at runtime with v.\n"
+        << "  --no-waveform          Same as --view none.\n"
         << "  --waveform-style STYLE  envelope (default) or line. Switchable at runtime with s.\n"
         << "  --details              Start with the details panel open (toggle with d).\n"
         << "  --low-latency          Shorthand for --chunk-ms 5 --latency-ms 60 (default is about 130ms).\n"
@@ -118,7 +120,16 @@ namespace acr {
             } else if (a == "--no-tui") {
                 opt.tui = false;
             } else if (a == "--no-waveform") {
-                opt.waveform = false;
+                opt.view = ViewKind::Hidden;
+            } else if (a == "--view") {
+                auto v = need_value(a);
+                if (!v) return usage_error();
+                auto view = parse_view_kind(*v);
+                if (!view) {
+                    std::cerr << "Unknown view: " << *v << " (expected waveform, scope, or none)\n";
+                    return usage_error();
+                }
+                opt.view = *view;
             } else if (a == "--details") {
                 opt.details = true;
             } else if (a == "--waveform-style") {
@@ -142,7 +153,7 @@ namespace acr {
             if (!latency_given) opt.relay.latency_ms = LOW_LATENCY_TARGET_MS;
         }
 
-        if (!opt.tui) opt.waveform = false;
+        if (!opt.tui) opt.view = ViewKind::Hidden;
         return ParsedArgs{opt, 0};
     }
 

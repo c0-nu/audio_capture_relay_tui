@@ -87,7 +87,7 @@ int main(int argc, char** argv) {
 
     if (opt.tui) {
         acr::TuiSettings tui;
-        tui.show_view = opt.waveform;
+        tui.view = opt.view;
         tui.waveform_style = opt.waveform_style;
         tui.details = opt.details;
         acr::run_tui(st, opt.relay, tui);

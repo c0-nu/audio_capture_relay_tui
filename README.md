@@ -78,7 +78,7 @@ cd packaging && makepkg -si
 ./build/audio_capture_relay --sink hdmi     # choose the output sink
 ./build/audio_capture_relay --no-relay      # capture and visualize only, no playback
 ./build/audio_capture_relay --no-tui        # one-line status instead of the TUI
-./build/audio_capture_relay --no-waveform   # start with the waveform hidden
+./build/audio_capture_relay --view scope    # start with the oscilloscope (waveform / scope / none)
 ./build/audio_capture_relay --details       # start with the details panel open
 ```
 
@@ -93,7 +93,17 @@ Waveform drawing style:
 | `envelope` (default) | fills each column from its min to its max | never misses a peak, even in a narrow terminal |
 | `line` | picks one sample per column and joins them | thin oscilloscope-style trace |
 
-Press `s` to switch at any time.
+Press `s` to switch at any time. The style applies to the oscilloscope as well.
+
+### Main views
+
+`v` cycles the main view: **waveform → scope → hidden**. Start in a given one with
+`--view waveform|scope|none` (`--no-waveform` is the same as `--view none`).
+
+| View | Shows |
+|---|---|
+| `waveform` | the last 4 seconds, mono |
+| `scope` | the last few milliseconds, mono, aligned on a rising zero crossing so periodic sounds stand still. `[` / `]` change the time span (5 / 10 / 20 / 50 / 100 ms). The title says `[no trigger]` when nothing could be aligned (silence, noise) |
 
 ### Visualizing without relaying
 
@@ -123,8 +133,9 @@ sent to a headset), so it shows up in `--list` and can be selected with `--sourc
 | `q` | quit |
 | `+` / `-` | software volume |
 | `m` | mute / unmute |
-| `v` | show / hide the main view (the waveform) |
-| `s` | waveform style (envelope / line) |
+| `v` | cycle the main view (waveform / scope / hidden) |
+| `s` | drawing style (envelope / line) |
+| `[` / `]` | scope time span, shorter / longer (scope only) |
 | `p` or Space | freeze / unfreeze the main view (audio and meters keep running) |
 | `d` | show / hide details (device names, chunk size, drift-correction counters) |
 

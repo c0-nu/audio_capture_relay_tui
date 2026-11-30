@@ -2,13 +2,14 @@
 
 #include "domain/relay_config.h"
 #include "domain/shared_state.h"
+#include "domain/view_kind.h"
 #include "domain/waveform.h"
 
 namespace acr {
 
     // TUI の表示まわりの初期値。触るのは表示スレッドだけなので SharedState には置かない。
     struct TuiSettings {
-        bool show_view = true;                                  // 主表示(波形)を出すか。--no-waveform で false
+        ViewKind view = ViewKind::Waveform;                     // 主表示の種類。--view / --no-waveform
         WaveformStyle waveform_style = WaveformStyle::Envelope; // --waveform-style
         bool details = false;                                   // 詳細を開いた状態で始めるか。--details
     };

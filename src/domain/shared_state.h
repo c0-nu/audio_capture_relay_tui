@@ -3,6 +3,7 @@
 #include "domain/audio_format.h"
 #include "domain/error_log.h"
 #include "domain/pcm_ring.h"
+#include "domain/sample_history.h"
 #include "domain/wave_history.h"
 
 #include <atomic>
@@ -32,6 +33,9 @@ namespace acr {
 
         // 波形表示用の履歴(モノラルミックス)。
         WaveHistory wave{WAVE_BUCKET_SAMPLES, WAVE_HISTORY_BUCKETS};
+
+        // ビジュアライザ用の直近の生信号(ステレオ。メーターと同じく音量を掛けた後)。
+        SampleHistory samples{SAMPLE_HISTORY_FRAMES};
 
         // capture(producer)と playback(consumer)の間のリングバッファ。
         PcmRing ring;

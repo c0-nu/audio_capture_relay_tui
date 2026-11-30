@@ -17,6 +17,9 @@ namespace acr {
     // 列ごとに 1 点だけ拾う描き方はピークを取りこぼす(実際より小さく見える)。
     constexpr std::size_t WAVE_BUCKET_SAMPLES = 128;                 // 約 2.7ms
     constexpr std::size_t WAVE_HISTORY_BUCKETS = static_cast<std::size_t>(SAMPLE_RATE) * 4 / WAVE_BUCKET_SAMPLES; // 4 秒分
+    // ビジュアライザ用の生信号の履歴(約 170ms)。オシロの最長区間 100ms + トリガ探索 50ms と、
+    // スペクトラムの FFT 窓(4096 点を想定)が収まる長さ。
+    constexpr std::size_t SAMPLE_HISTORY_FRAMES = 8192;
 
     constexpr int frames_per_ms_span(int ms) {
         return SAMPLE_RATE * ms / 1000;
