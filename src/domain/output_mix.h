@@ -41,7 +41,7 @@ namespace acr {
                                PaddingState& pad,
                                bool intentional_underconsume = false);
 
-    // 出力音量。paused なら無音、muted なら 0 倍。
-    void apply_volume(std::vector<std::int16_t>& output, bool paused, bool muted, float volume);
+    // 出力音量。muted なら 0 倍。
+    void apply_volume(std::vector<std::int16_t>& output, bool muted, float volume);
 
 } // namespace acr

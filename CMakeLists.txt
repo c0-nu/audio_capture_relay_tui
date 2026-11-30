@@ -19,8 +19,10 @@ set(DOMAIN_SOURCES
     src/domain/drift_control.cpp
     src/domain/error_log.cpp
     src/domain/level_meter.cpp
+    src/domain/meter_display.cpp
     src/domain/output_mix.cpp
     src/domain/pcm_ring.cpp
+    src/domain/screen_layout.cpp
     src/domain/device_match.cpp
     src/domain/splice.cpp
     src/domain/text_util.cpp
@@ -105,8 +107,10 @@ if(ACR_BUILD_TESTS)
         tests/test_drift_control.cpp
         tests/test_error_log.cpp
         tests/test_level_meter.cpp
+        tests/test_meter_display.cpp
         tests/test_output_mix.cpp
         tests/test_pcm_ring.cpp
+        tests/test_screen_layout.cpp
         tests/test_device_match.cpp
         tests/test_splice.cpp
         tests/test_text_util.cpp

@@ -145,15 +145,4 @@ namespace acr {
         return std::move(out.lines);
     }
 
-    std::string meter_bar(float value, int width) {
-        value = std::clamp(value, 0.0f, 1.0f);
-        int filled = static_cast<int>(std::lround(value * width));
-        std::string s;
-        s.reserve(width + 2);
-        s.push_back('[');
-        for (int i = 0; i < width; ++i) s.push_back(i < filled ? '#' : '-');
-        s.push_back(']');
-        return s;
-    }
-
 } // namespace acr

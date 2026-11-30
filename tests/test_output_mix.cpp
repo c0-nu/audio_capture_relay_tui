@@ -134,20 +134,16 @@ TEST_CASE("chunk_frames が 0 なら何もしない", "[output]") {
 TEST_CASE("apply_volume", "[output]") {
     auto output = constant(4, 10000);
 
-    apply_volume(output, false, false, 0.5f);
+    apply_volume(output, false, 0.5f);
     for (auto s : output) CHECK(s == 5000);
 
-    apply_volume(output, false, true, 1.0f);   // mute
-    for (auto s : output) CHECK(s == 0);
-
-    output = constant(4, 10000);
-    apply_volume(output, true, false, 1.0f);   // pause
+    apply_volume(output, true, 1.0f);   // mute
     for (auto s : output) CHECK(s == 0);
 }
 
 TEST_CASE("apply_volume は範囲を超えない", "[output]") {
     auto output = constant(4, 30000);
-    apply_volume(output, false, false, 4.0f);
+    apply_volume(output, false, 4.0f);
     for (auto s : output) CHECK(s == 32767);
 }
 

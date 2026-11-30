@@ -15,6 +15,7 @@ namespace acr {
         bool tui = true;                  // --no-tui で false
         bool waveform = true;             // --no-waveform で false(波形表示の初期値)
         WaveformStyle waveform_style = WaveformStyle::Envelope; // --waveform-style
+        bool details = false;             // --details(TUI の詳細表示を開いた状態で始める)
         bool interactive_select = false;  // --select
         std::string source_arg;           // --source の値
         std::string sink_arg;             // --sink の値(空なら既定の sink)

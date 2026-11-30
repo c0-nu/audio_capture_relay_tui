@@ -16,7 +16,11 @@ tool turns it into a normal playback stream, so the people you are sharing with 
 hear it.
 
 ```
-Latency: 60ms (ring 34 / out 24)   drift 0ms   underruns 0
+AudioCaptureRelay  Monitor of USB Audio -> (default sink)        vol 100%
+L █████████████████▒▒▒▒▒······ pk -6.2dB
+R ████████████████▒▒▒▒▒▒······ pk -6.8dB  clip none
+Latency 60 / 60ms  ring 34 + out 24  drift +0ms
+── waveform (mono) [envelope] ─────────────────────────────────
 ⠀⠀⢀⣀⣤⣶⣿⣿⣷⣶⣤⣀⡀⠀⠀⠀⠀⢀⣠⣴⣾⣿⣿⣶⣄⡀⠀⠀
 ```
 
@@ -75,6 +79,7 @@ cd packaging && makepkg -si
 ./build/audio_capture_relay --no-relay      # capture and visualize only, no playback
 ./build/audio_capture_relay --no-tui        # one-line status instead of the TUI
 ./build/audio_capture_relay --no-waveform   # start with the waveform hidden
+./build/audio_capture_relay --details       # start with the details panel open
 ```
 
 Waveform drawing style:
@@ -101,8 +106,8 @@ appears in `pavucontrol`, nothing reaches a screen share, and no drift correctio
 Use it when you only want to watch levels and the waveform.
 
 This is not the same as `--volume 0`, which still opens a playback stream and keeps the
-whole latency machinery going. With `--no-relay` the volume, mute, pause keys and the
-`Latency:` line are all gone, because none of them mean anything.
+whole latency machinery going. With `--no-relay` the volume and mute keys and the
+`Latency` line are all gone, because none of them mean anything.
 
 ### Bluetooth sources
 
@@ -118,15 +123,19 @@ sent to a headset), so it shows up in `--list` and can be selected with `--sourc
 | `q` | quit |
 | `+` / `-` | software volume |
 | `m` | mute / unmute |
-| `w` | toggle the waveform |
+| `v` | show / hide the main view (the waveform) |
 | `s` | waveform style (envelope / line) |
-| `p` or Space | pause / resume |
+| `p` or Space | freeze / unfreeze the main view (audio and meters keep running) |
+| `d` | show / hide details (device names, chunk size, drift-correction counters) |
+
+The meters are in dBFS from −60 to 0: the solid part is RMS, the shaded part reaches up
+to the peak, and the number is the peak. They turn yellow from −6 dB and red from −1 dB.
 
 ## Latency
 
 `--latency-ms` (default 120) targets the **total** delay from capture to audible
 output — both this program's own ring buffer and the queue held by the sound server.
-The TUI shows the split on the `Latency:` line (`ring` = ours, `out` = the server's).
+The TUI shows the split on the `Latency` line (`ring` = ours, `out` = the server's).
 
 ### Start here
 
@@ -208,6 +217,7 @@ Thinner buffers starve more easily when the CPU stalls. A starved chunk fades to
 over a few milliseconds (and bumps `underruns`), which is inaudible once but should be
 answered by raising `--latency-ms` if it repeats.
 
+These counters live in the details panel (`d`, or start with `--details`).
 `pads` counts chunks that were *not* starved but still needed a frame or two of filler
 because of drift correction. A nonzero value is normal. If the requested target is
 physically impossible, the tool settles at the shallowest level it can actually hold and

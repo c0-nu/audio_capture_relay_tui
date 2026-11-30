@@ -1,5 +1,7 @@
 #include "adapters/plain_status.h"
 
+#include "domain/meter_display.h"
+
 #include <chrono>
 #include <iomanip>
 #include <cmath>
@@ -28,8 +30,8 @@ namespace acr {
                 std::cout << "no-relay    ";
             }
             std::cout
-            << " peakL=" << std::fixed << std::setprecision(2) << st.peak_l.load()
-            << " peakR=" << std::setprecision(2) << st.peak_r.load()
+            << " peakL=" << format_db(st.peak_l.load())
+            << " peakR=" << format_db(st.peak_r.load())
             << " frames=" << st.frames_captured.load()
             << " errors=" << st.errors.count();
 

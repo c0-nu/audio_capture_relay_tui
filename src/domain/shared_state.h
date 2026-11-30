@@ -4,7 +4,6 @@
 #include "domain/error_log.h"
 #include "domain/pcm_ring.h"
 #include "domain/wave_history.h"
-#include "domain/waveform.h"
 
 #include <atomic>
 #include <cstdint>
@@ -59,9 +58,8 @@ namespace acr {
 
         std::atomic<float> volume{1.0f};
         std::atomic<bool> muted{false};
-        std::atomic<bool> waveform_enabled{true};
-        std::atomic<WaveformStyle> waveform_style{WaveformStyle::Envelope};
-        std::atomic<bool> paused{false};
+        // 主表示の種類・描き方・一時停止・詳細の開閉は表示スレッドしか触らないので、
+        // ここには置かない(adapters/tui_ncurses の TuiSettings と run_tui の中)。
 
         std::atomic<float> rms_l{0.0f};
         std::atomic<float> rms_r{0.0f};

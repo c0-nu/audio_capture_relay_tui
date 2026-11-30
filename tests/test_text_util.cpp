@@ -16,19 +16,34 @@ TEST_CASE("shorten は max_len を超えない", "[text]") {
     CHECK(shorten("abcdefghij", 0).empty());
 }
 
-TEST_CASE("shorten は UTF-8 の途中で切らない", "[text]") {
-    // "あいうえお" は 1 文字 3 バイト。
+TEST_CASE("display_width は全角を 2 セルと数える", "[text]") {
+    CHECK(display_width("") == 0);
+    CHECK(display_width("abc") == 3);
+    CHECK(display_width("あいうえお") == 10);      // 15 バイトだが 10 セル
+    CHECK(display_width("内部オーディオ x") == 16);
+    CHECK(display_width("\u2588\u00B7") == 2);      // メーターのバー文字はどれも 1 セル
+    CHECK(display_width("e\u0301") == 1);           // 結合文字は幅を取らない
+}
+
+TEST_CASE("shorten はセル幅で切り、UTF-8 の途中で切らない", "[text]") {
+    // "あいうえお" は 1 文字 3 バイト・2 セル。
     const std::string s = "あいうえお";
     REQUIRE(s.size() == 15);
 
-    // 本体 4 バイト分 + "..." に収まるのは "あ"(3 バイト)まで。
-    const std::string cut = shorten(s, 7);
-    CHECK(cut == "あ...");
-    CHECK(cut.size() <= 7);
+    // 10 セルなのでそのまま収まる(バイトで数えると切れてしまう)。
+    CHECK(shorten(s, 10) == s);
 
-    // max_len <= 3 のときは "..." を付けず、文字境界で切るだけ。
+    // 本体 4 セル + "..." に収まるのは "あい" まで。
+    const std::string cut = shorten(s, 7);
+    CHECK(cut == "あい...");
+    CHECK(display_width(cut) <= 7);
+
+    // 奇数セルでは全角の半分を出さない。
+    CHECK(shorten(s, 8) == "あい...");
+
+    // max_cells <= 3 のときは "..." を付けず、文字境界で切るだけ。
     CHECK(shorten(s, 3) == "あ");
-    CHECK(shorten(s, 2).empty()); // 1 文字も入らない
+    CHECK(shorten(s, 1).empty()); // 1 文字も入らない
 }
 
 TEST_CASE("lower は ASCII を小文字にする", "[text]") {

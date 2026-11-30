@@ -40,7 +40,4 @@ namespace acr {
     // "envelope" / "line" を解釈する。未知なら nullopt。
     std::optional<WaveformStyle> parse_waveform_style(const std::string& s);
 
-    // 0.0〜1.0 を "[###---]" 形式のバーにする。
-    std::string meter_bar(float value, int width);
-
 } // namespace acr

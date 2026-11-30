@@ -62,8 +62,6 @@ int main(int argc, char** argv) {
     st.source_description = selected->description;
     st.source_is_monitor = selected->is_monitor;
     st.volume.store(opt.volume);
-    st.waveform_enabled.store(opt.waveform);
-    st.waveform_style.store(opt.waveform_style);
 
     acr::install_signal_handlers(st);
 
@@ -87,7 +85,13 @@ int main(int argc, char** argv) {
         playback = std::thread(acr::run_playback, std::ref(st), std::cref(opt.relay));
     }
 
-    if (opt.tui) acr::run_tui(st, opt.relay);
+    if (opt.tui) {
+        acr::TuiSettings tui;
+        tui.show_view = opt.waveform;
+        tui.waveform_style = opt.waveform_style;
+        tui.details = opt.details;
+        acr::run_tui(st, opt.relay, tui);
+    }
     else acr::run_plain_status(st);
 
     st.request_stop();

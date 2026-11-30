@@ -81,12 +81,11 @@ namespace acr {
             }
             failures.record_success();
 
-            // 中継しないときは音量・mute・pause はどこにも効かないので、
+            // 中継しないときは音量・mute はどこにも効かないので、
             // メーターにも掛けない(ソースの生のレベルを見せる)。
             float analysis_vol = 1.0f;
             if (st.relay_enabled) {
-                float vol = st.muted.load() ? 0.0f : st.volume.load();
-                analysis_vol = st.paused.load() ? 0.0f : vol;
+                analysis_vol = st.muted.load() ? 0.0f : st.volume.load();
             }
 
             analyze_chunk(input, static_cast<std::size_t>(chunk_frames), analysis_vol, analysis);

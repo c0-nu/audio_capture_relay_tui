@@ -25,15 +25,6 @@ namespace {
 
 } // namespace
 
-TEST_CASE("meter_bar", "[wave]") {
-    CHECK(meter_bar(0.0f, 4) == "[----]");
-    CHECK(meter_bar(1.0f, 4) == "[####]");
-    CHECK(meter_bar(0.5f, 4) == "[##--]");
-    CHECK(meter_bar(-5.0f, 4) == "[----]"); // 範囲外は丸める
-    CHECK(meter_bar(5.0f, 4) == "[####]");
-    CHECK(meter_bar(0.5f, 0) == "[]");
-}
-
 TEST_CASE("行数と 1 行の長さ", "[wave]") {
     auto lines = make_braille_waveform(flat(100), 10, 3);
     REQUIRE(lines.size() == 3);

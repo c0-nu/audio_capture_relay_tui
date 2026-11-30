@@ -199,7 +199,7 @@ namespace acr {
                 st.pads.fetch_add(1);
                 st.pad_frames.fetch_add(static_cast<std::uint64_t>(fill.padded_frames));
             }
-            apply_volume(output, st.paused.load(), st.muted.load(), st.volume.load());
+            apply_volume(output, st.muted.load(), st.volume.load());
 
             if (pa_simple_write(play, output.data(), output.size() * sizeof(int16_t), &error) < 0) {
                 st.errors.report(std::string("pa_simple_write failed: ") + pa_strerror(error));

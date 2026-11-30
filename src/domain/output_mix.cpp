@@ -126,12 +126,7 @@ namespace acr {
         return result;
     }
 
-    void apply_volume(std::vector<std::int16_t>& output, bool paused, bool muted, float volume) {
-        if (paused) {
-            std::fill(output.begin(), output.end(), 0);
-            return;
-        }
-
+    void apply_volume(std::vector<std::int16_t>& output, bool muted, float volume) {
         const float vol = muted ? 0.0f : volume;
         for (auto& s : output) {
             float v = static_cast<float>(s) * vol;
