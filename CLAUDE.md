@@ -483,7 +483,8 @@ graph quantum とは別枠なので force-quantum では動かない。**「quan
 ### コミットには Co-Authored-By を付ける
 
 AI が書いていることを隠さない方針(2026-08-24 に決定)。コミットメッセージの末尾に
-`Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>` を入れること。
+`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` を入れること
+(名前は実際に書いたモデルに合わせる。2026-12-01 に 5 → 5.5。過去のコミットの表記は直さない)。
 README.md / README.ja.md の末尾にも同趣旨の節がある(免責込み)ので、
 **分担の書きぶりを変えたくなったら両方を揃えること**。
 
