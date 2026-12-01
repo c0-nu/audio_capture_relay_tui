@@ -10,11 +10,13 @@
 #include "domain/waveform.h"
 #include "tiling/editor.h"
 #include "tiling/layout.h"
+#include "tiling/pointer.h"
 
 #include <ncurses.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <iomanip>
 #include <locale.h>
 #include <map>
@@ -45,6 +47,7 @@ namespace acr {
             bool frozen = false;       // 主表示の更新を止めて眺める。音とメーターは止めない
             bool layout_mode = false;  // w で入る。枠の追加・移動・境界の調整
             tiling::EditorState editor;
+            tiling::PointerState pointer; // マウスで押している間の状態(つかんだ境界)
             std::map<tiling::PaneId, PaneRuntime> runtime;
         };
 
@@ -106,7 +109,12 @@ namespace acr {
             ts.editor.focus = ts.focus;
         }
 
-        void init_screen() {
+        // ボタンを押したままの移動を端末に報告させる(xterm の 1002)。ncurses の mousemask は
+        // 多くの terminfo で押した・離したしか有効にしないので、ここだけ自前で送る。
+        constexpr const char* MOUSE_DRAG_ON = "\033[?1002h";
+        constexpr const char* MOUSE_DRAG_OFF = "\033[?1002l";
+
+        void init_screen(bool mouse) {
             setlocale(LC_ALL, "");
 
             initscr();
@@ -116,6 +124,12 @@ namespace acr {
             keypad(stdscr, TRUE);
             curs_set(0);
             set_escdelay(25); // Esc でレイアウトモードを抜けるとき、既定の 1 秒待ちは長すぎる
+
+            if (mouse && mousemask(BUTTON1_PRESSED | BUTTON1_RELEASED | REPORT_MOUSE_POSITION, nullptr) != 0) {
+                mouseinterval(0); // 押した・離したをそのまま受ける(クリックにまとめる待ちを入れない)
+                std::fputs(MOUSE_DRAG_ON, stdout);
+                std::fflush(stdout);
+            }
 
             if (has_colors()) {
                 start_color();
@@ -263,12 +277,43 @@ namespace acr {
             if (r.finished) ts.layout_mode = false;
         }
 
+        std::optional<tiling::PointerAction> pointer_action(mmask_t b) {
+            if (b & BUTTON1_PRESSED) return tiling::PointerAction::Press;
+            if (b & BUTTON1_RELEASED) return tiling::PointerAction::Release;
+            if (b & REPORT_MOUSE_POSITION) return tiling::PointerAction::Motion;
+            return std::nullopt;
+        }
+
+        // クリックで枠を選び、境界をつかんでドラッグで動かす。普段もレイアウトモード中も同じ。
+        // 1 回の KEY_MOUSE の後ろに複数のイベントが溜まっていることがある(1 回の読み込みに
+        // 移動と離しが一緒に届いたとき)。getmouse を 1 回で済ませると離しを取りこぼし、
+        // つかんだままになる(実測)。ERR が返るまで全部取り出すこと。
+        void handle_mouse(TuiState& ts, tiling::Rect area) {
+            MEVENT ev;
+            while (getmouse(&ev) == OK) {
+                const auto action = pointer_action(ev.bstate);
+                if (!action) continue;
+
+                const tiling::PointerResult r =
+                    tiling::pointer(ts.panes.layout, ts.pointer, *action, ev.x, ev.y, area, pane_place_options());
+                ts.panes.layout = r.layout;
+                ts.pointer = r.state;
+                if (r.clicked) {
+                    ts.focus = *r.clicked;
+                    ts.editor.focus = ts.focus;
+                    // 辺を選んでいる途中などで別の枠を選んだら、選び直しから(その枠に同じ辺があるとは限らない)
+                    ts.editor.mode = tiling::EditMode::Select;
+                }
+            }
+        }
+
         // 溜まっているキーをすべて処理する。
         void handle_keys(SharedState& st, TuiState& ts, tiling::Rect area, const PaneDefaults& defaults) {
             int ch = getch();
             while (ch != ERR) {
                 if (ch == 'q' || ch == 'Q') st.request_stop();
                 else if (ch == KEY_RESIZE) {}
+                else if (ch == KEY_MOUSE) handle_mouse(ts, area);
                 else if (ts.layout_mode) handle_layout_key(ts, ch, area, defaults);
                 else handle_normal_key(st, ts, ch, area);
                 ch = getch();
@@ -633,22 +678,20 @@ namespace acr {
             color_off(COLOR_INFO);
         }
 
-        // 境界の調整中は、選んでいる辺を太線で示す。
-        void draw_selected_edge(const TuiState& ts, const tiling::Placement& placement, tiling::Rect area) {
-            if (!ts.layout_mode) return;
-            if (ts.editor.mode != tiling::EditMode::ChooseEdge && ts.editor.mode != tiling::EditMode::MoveEdge) return;
+        // pane の edge の辺を太線で示す。
+        void draw_edge(const tiling::Placement& placement, tiling::PaneId pane, tiling::Direction edge, tiling::Rect area) {
             const auto it = std::find_if(placement.panes.begin(), placement.panes.end(),
-                                         [&](const tiling::Placed& p) { return p.pane == ts.focus; });
+                                         [&](const tiling::Placed& p) { return p.pane == pane; });
             if (it == placement.panes.end()) return;
             const tiling::Rect r = it->rect;
             const int bottom = area.y + area.h;
             const int right = area.x + area.w;
 
             color_on(COLOR_WARN, A_BOLD);
-            switch (ts.editor.edge) {
+            switch (edge) {
             case tiling::Direction::Left:
             case tiling::Direction::Right: {
-                const int x = ts.editor.edge == tiling::Direction::Right ? r.x + r.w : r.x - 1;
+                const int x = edge == tiling::Direction::Right ? r.x + r.w : r.x - 1;
                 if (x >= area.x && x < right)
                     for (int y = r.y; y < r.y + r.h; ++y) mvaddstr(y, x, "┃");
                 break;
@@ -656,7 +699,7 @@ namespace acr {
             case tiling::Direction::Up:
             case tiling::Direction::Down: {
                 // 上下の境界は下側の枠の見出しの行。その行の、この枠の幅の分だけを太線にする。
-                const int y = ts.editor.edge == tiling::Direction::Up ? r.y : r.y + r.h;
+                const int y = edge == tiling::Direction::Up ? r.y : r.y + r.h;
                 if (y >= area.y && y < bottom)
                     for (int x = r.x; x < r.x + r.w && x < right; ++x) mvaddstr(y, x, "━");
                 break;
@@ -665,10 +708,21 @@ namespace acr {
             color_off(COLOR_WARN, A_BOLD);
         }
 
+        // マウスでつかんでいる境界、またはレイアウトモードで選んでいる辺。
+        void draw_selected_edge(const TuiState& ts, const tiling::Placement& placement, tiling::Rect area) {
+            if (tiling::dragging(ts.pointer)) {
+                draw_edge(placement, ts.pointer.edge->pane, ts.pointer.edge->edge, area);
+                return;
+            }
+            if (!ts.layout_mode) return;
+            if (ts.editor.mode != tiling::EditMode::ChooseEdge && ts.editor.mode != tiling::EditMode::MoveEdge) return;
+            draw_edge(placement, ts.focus, ts.editor.edge, area);
+        }
+
     } // namespace
 
     PaneSet run_tui(SharedState& st, const RelayConfig& cfg, const TuiSettings& initial) {
-        init_screen();
+        init_screen(initial.mouse);
 
         TuiState ts;
         ts.panes = initial.panes;
@@ -725,6 +779,10 @@ namespace acr {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
 
+        if (initial.mouse) {
+            std::fputs(MOUSE_DRAG_OFF, stdout);
+            std::fflush(stdout);
+        }
         endwin();
         return ts.panes;
     }

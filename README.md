@@ -116,6 +116,11 @@ Press `w` to rearrange. The bottom line always lists the keys that work at that 
 | `R` | reset to the default layout |
 | Enter, Esc or `w` | leave layout mode |
 
+The mouse works too, in or out of layout mode: click a pane to select it, and drag a
+boundary to move it. Vertical boundaries are the `│` lines; a horizontal boundary is the
+title line of the pane below it. While the mouse is captured, most terminals still select
+text with Shift+drag; `--no-mouse` leaves the mouse to the terminal entirely.
+
 The layout is saved on exit to `$XDG_CONFIG_HOME/audio_capture_relay/layout` (or
 `~/.config/audio_capture_relay/layout`) and restored on the next start. Giving `--view`
 (or `--no-waveform`) starts from the default layout instead and does not save, so a

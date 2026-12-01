@@ -10,6 +10,7 @@ namespace acr {
     struct TuiSettings {
         PaneSet panes;         // 起動時の枠の組み(既定か、保存してあったもの)
         PaneDefaults defaults; // レイアウトモードの「既定に戻す」と、新しい枠の描き方
+        bool mouse = true;     // クリックで枠を選ぶ・境界をドラッグする
     };
 
     // ncurses の全画面 TUI。キー入力もここで拾う。

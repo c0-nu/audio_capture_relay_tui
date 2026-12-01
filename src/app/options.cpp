@@ -30,6 +30,8 @@ namespace acr {
         << "  --no-waveform          Same as --view none.\n"
         << "  --waveform-style STYLE  envelope (default) or line. Switchable at runtime with s.\n"
         << "  --details              Start with the details pane open (toggle with d).\n"
+        << "  --no-mouse             Do not capture the mouse (click / drag panes).\n"
+        << "                         With the mouse on, Shift+drag still selects text in most terminals.\n"
         << "  --low-latency          Shorthand for --chunk-ms 5 --latency-ms 60 (default is about 130ms).\n"
         << "                         Explicit --chunk-ms / --latency-ms still win.\n"
         << "  --version              Show version.\n"
@@ -136,6 +138,8 @@ namespace acr {
                 opt.view_given = true;
             } else if (a == "--details") {
                 opt.details = true;
+            } else if (a == "--no-mouse") {
+                opt.mouse = false;
             } else if (a == "--waveform-style") {
                 auto v = need_value(a);
                 if (!v) return usage_error();

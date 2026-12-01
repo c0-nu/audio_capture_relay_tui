@@ -98,6 +98,7 @@ int main(int argc, char** argv) {
         tui.defaults.view = opt.view;
         tui.defaults.style = opt.waveform_style;
         tui.defaults.details = opt.details;
+        tui.mouse = opt.mouse;
 
         std::string read_error;
         const auto saved = use_saved_layout ? acr::read_layout_file(layout_path, read_error) : std::nullopt;

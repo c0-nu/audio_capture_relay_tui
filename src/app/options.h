@@ -18,6 +18,7 @@ namespace acr {
         bool view_given = false;          // --view / --no-waveform を明示したか。明示したら保存済みのレイアウトを使わない
         WaveformStyle waveform_style = WaveformStyle::Envelope; // --waveform-style
         bool details = false;             // --details(詳細の枠を開いた状態で始める)
+        bool mouse = true;                // --no-mouse で false(端末の文字選択をそのまま使う)
         bool interactive_select = false;  // --select
         std::string source_arg;           // --source の値
         std::string sink_arg;             // --sink の値(空なら既定の sink)
