@@ -16,6 +16,7 @@ namespace acr {
     : target_total_frames_(target_total_frames),
     chunk_frames_(chunk_frames),
     min_ring_frames_(min_ring_frames),
+    max_stretch_frames_(static_cast<double>(chunk_frames) * MAX_STRETCH_RATIO),
     chunks_for_full_correction_(DRIFT_CORRECTION_SECONDS * (1000.0 / std::max(1, chunk_ms))),
     smoothed_total_(static_cast<double>(initial_ring_frames + initial_downstream_frames)),
     smoothed_downstream_(static_cast<double>(initial_downstream_frames)) {}
@@ -44,7 +45,9 @@ namespace acr {
         // single chunk's correction small enough to be inaudible; it just
         // isn't hard-capped to a value that might be smaller than the real
         // drift rate.
-        correction_debt_ += smoothed_error / chunks_for_full_correction_;
+        // 伸ばす側は 1 チャンクあたりの量(= ピッチの変化)を抑える。端数は debt に残るので、
+        // 1 フレーム未満の上限でも平均でその速さになる(MAX_STRETCH_RATIO のコメント参照)。
+        correction_debt_ += std::max(smoothed_error / chunks_for_full_correction_, -max_stretch_frames_);
 
         const int max_correction_frames = max_drift_correction_frames(chunk_frames_);
         const double whole_debt = std::trunc(correction_debt_);

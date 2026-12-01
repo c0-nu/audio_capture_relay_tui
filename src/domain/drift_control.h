@@ -47,6 +47,18 @@ namespace acr {
     constexpr double DRIFT_SMOOTHING_ALPHA = 1.0 / 64.0;
     constexpr double DRIFT_CORRECTION_SECONDS = 4.0;     // time to fully absorb the current smoothed error
 
+    // 伸ばす側(リングが足りないので少なめに消費する)の速さの上限。
+    // 少なめに消費した分は assemble_output が時間伸長で埋めるので、補正量がそのまま
+    // ピッチの低下になる(1 チャンクの 5% なら約 85 セント)。OS が一瞬止まった後などに
+    // 「ピッチが揺れながら戻る」と聞こえていた(2026-12-01、利用者の報告)。
+    // 2 セント = 2^(2/1200) - 1 ≈ 0.1156%(上限は利用者と決めた)。
+    // 代わりに目標より浅くなった分の戻りは遅い(1 秒に約 1.2ms)。実際の
+    // クロックのずれは数十 ppm なので、平常時の補正には十分足りる。
+    // 排出側(多めに消費する)はクロスフェードで捨てるだけでピッチは変わらないので、
+    // こちらは従来どおり max_drift_correction_frames まで。
+    constexpr double MAX_STRETCH_CENTS = 2.0;
+    constexpr double MAX_STRETCH_RATIO = 0.0011559;
+
     // 再生側の事前確保と制御器の上限を同じ計算にする。
     constexpr int max_drift_correction_frames(int chunk_frames) {
         const int proportional_limit = chunk_frames / 20; // 1 チャンクの約 5%
@@ -81,6 +93,7 @@ namespace acr {
         int target_total_frames_;
         int chunk_frames_;
         int min_ring_frames_;
+        double max_stretch_frames_; // 1 チャンクあたりに伸ばしてよいフレーム数(端数あり)
         double chunks_for_full_correction_;
         double smoothed_total_;
         double smoothed_downstream_;

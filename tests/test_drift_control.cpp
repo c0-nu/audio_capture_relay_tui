@@ -97,12 +97,33 @@ TEST_CASE("飽和した補正量を次の水位まで持ち越さない", "[drif
     CHECK(crossed_below);
 }
 
-TEST_CASE("負方向の補正も 1 チャンクの上限内", "[drift]") {
-    constexpr int large_target = 1'000'000;
-    DriftController drift(large_target, CHUNK, 20, 0, large_target, 0);
+TEST_CASE("2 セントは比で 0.1156%", "[drift]") {
+    CHECK(std::abs(MAX_STRETCH_RATIO - (std::pow(2.0, MAX_STRETCH_CENTS / 1200.0) - 1.0)) < 1e-6);
+}
 
-    const auto d = drift.update(3000, 0);
-    CHECK(d.consume_frames == CHUNK - max_drift_correction_frames(CHUNK));
+TEST_CASE("大きく枯れても、伸ばす速さは 2 セントまで", "[drift]") {
+    for (int chunk : {240, 960, 9600}) { // 5 / 20 / 200ms
+        constexpr int large_target = 1'000'000;
+        DriftController drift(large_target, chunk, chunk / 48, 0, large_target, 0);
+        constexpr int chunks = 2000;
+        long long stretched = 0;
+        for (int i = 0; i < chunks; ++i) {
+            const auto d = drift.update(3000, 0);
+            REQUIRE(d.consume_frames <= chunk);
+            // 1 チャンクの中でも、上限の端数の繰り上がり(+1 フレーム)まで
+            CHECK(chunk - d.consume_frames <= static_cast<int>(std::ceil(chunk * MAX_STRETCH_RATIO)) + 1);
+            stretched += chunk - d.consume_frames;
+        }
+        const double rate = static_cast<double>(stretched) / (static_cast<double>(chunks) * chunk);
+        CHECK(rate <= MAX_STRETCH_RATIO);
+        CHECK(rate > MAX_STRETCH_RATIO * 0.9); // 上限いっぱいまでは使う
+    }
+}
+
+TEST_CASE("溜まりすぎの排出は従来どおり 1 チャンクの約 5% まで", "[drift]") {
+    DriftController drift(TARGET, CHUNK, 20, 0, 1'000'000, 0);
+    const auto d = drift.update(1'000'000, 0);
+    CHECK(d.consume_frames == CHUNK + max_drift_correction_frames(CHUNK));
 }
 
 TEST_CASE("リングの予備を割る排出は見送る", "[drift]") {
