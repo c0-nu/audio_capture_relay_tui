@@ -2,6 +2,7 @@
 
 #include "domain/display_gain.h"
 #include "domain/lissajous.h"
+#include "domain/pan_scope.h"
 #include "domain/meter_display.h"
 #include "domain/oscilloscope.h"
 #include "domain/screen_layout.h"
@@ -70,7 +71,7 @@ namespace acr {
 
         bool reads_wave(PaneKind k) { return k == PaneKind::Waveform; }
         bool reads_samples(PaneKind k) {
-            return k == PaneKind::Scope || k == PaneKind::Lissajous || k == PaneKind::Spectrum;
+            return k == PaneKind::Scope || k == PaneKind::Lissajous || k == PaneKind::Pan || k == PaneKind::Spectrum;
         }
 
         // 表示中の枠が読む履歴だけを写す。
@@ -184,6 +185,8 @@ namespace acr {
                 if (p.kind == PaneKind::Lissajous) {
                     p.lissajous = p.lissajous == LissajousMode::LeftRight ? LissajousMode::MidSide
                                                                           : LissajousMode::LeftRight;
+                } else if (p.kind == PaneKind::Pan) {
+                    // 描き方は 1 つだけ(点)。
                 } else if (p.kind == PaneKind::Spectrum) {
                     p.spectrum = p.spectrum == SpectrumStyle::Bars ? SpectrumStyle::Line : SpectrumStyle::Bars;
                 } else {
@@ -429,7 +432,7 @@ namespace acr {
                 if (st.relay_enabled) s += "+/- vol  m mute  ";
                 s += "w layout  ";
                 if (tiling::panes(ts.panes.layout).size() > 1) s += "tab pane  ";
-                if (is_visualizer(kind)) s += "v view  s style  { } gain  ";
+                if (is_visualizer(kind)) s += kind == PaneKind::Pan ? "v view  { } gain  " : "v view  s style  { } gain  ";
                 if (kind == PaneKind::Scope) s += "[ ] time  ";
                 s += "p freeze  d details";
                 out.put(s);
@@ -608,6 +611,21 @@ namespace acr {
                       << display_gain_label(p.gain_level, gain) << "]";
                 render_braille_lissajous(h.samples, body.w, body.h, p.lissajous, gain, sc.render);
                 draw_braille(body, sc.render);
+                break;
+            }
+            case PaneKind::Pan: {
+                // 高さに余裕があれば最下行を L / C / R の目盛りにする。
+                const bool axis = body.h >= 4;
+                const int plot_rows = axis ? body.h - 1 : body.h;
+                const float gain = applied_gain(p, rt, pan_peak(h.samples), gain_dt);
+                title << "pan [x=L..R y=mono] [" << display_gain_label(p.gain_level, gain) << "]";
+                render_braille_pan(h.samples, body.w, plot_rows, gain, sc.render);
+                draw_braille(body, sc.render);
+                if (axis) {
+                    color_on(COLOR_INFO);
+                    mvaddstr(body.y + plot_rows, body.x, pan_axis(body.w).c_str());
+                    color_off(COLOR_INFO);
+                }
                 break;
             }
             case PaneKind::Spectrum: {

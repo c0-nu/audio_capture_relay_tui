@@ -24,7 +24,7 @@ namespace acr {
         << "  --no-relay             Only capture and visualize. No playback stream is created.\n"
         << "  --no-tui               Print plain status instead of full-screen TUI.\n"
         << "  --view VIEW            Start from the default layout with this visualizer:\n"
-        << "                         waveform (default), scope, lissajous, spectrum, or none.\n"
+        << "                         waveform (default), scope, lissajous, pan, spectrum, or none.\n"
         << "                         Without it, the layout saved on the last exit is used.\n"
         << "                         Cycle at runtime with v.\n"
         << "  --no-waveform          Same as --view none.\n"
@@ -131,7 +131,7 @@ namespace acr {
                 if (!v) return usage_error();
                 auto view = parse_view_kind(*v);
                 if (!view) {
-                    std::cerr << "Unknown view: " << *v << " (expected waveform, scope, lissajous, spectrum, or none)\n";
+                    std::cerr << "Unknown view: " << *v << " (expected waveform, scope, lissajous, pan, spectrum, or none)\n";
                     return usage_error();
                 }
                 opt.view = *view;

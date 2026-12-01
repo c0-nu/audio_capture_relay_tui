@@ -12,7 +12,7 @@ namespace acr {
     // 軸の取り方。s で切り替える。
     enum class LissajousMode {
         LeftRight, // x = L、y = R。モノラルは右上がりの斜め線
-        MidSide,   // x = side (L-R)/2、y = mid (L+R)/2。モノラルは縦線、逆相は横線(ベクトルスコープの向き)
+        MidSide,   // x = side (R-L)/2、y = mid (L+R)/2。モノラルは縦線、逆相は横線、左だけの音は左上がり(ゴニオメーターの向き)
     };
 
     // 1 回に打つ点の数(50ms = 表示 1 フレームぶん)。

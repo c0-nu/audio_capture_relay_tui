@@ -10,7 +10,8 @@ namespace acr {
         switch (k) {
         case PaneKind::Waveform: return PaneKind::Scope;
         case PaneKind::Scope: return PaneKind::Lissajous;
-        case PaneKind::Lissajous: return PaneKind::Spectrum;
+        case PaneKind::Lissajous: return PaneKind::Pan;
+        case PaneKind::Pan: return PaneKind::Spectrum;
         case PaneKind::Spectrum: return PaneKind::Waveform;
         case PaneKind::Meters:
         case PaneKind::Details: break;
@@ -24,7 +25,8 @@ namespace acr {
         case PaneKind::Details: return PaneKind::Waveform;
         case PaneKind::Waveform: return PaneKind::Scope;
         case PaneKind::Scope: return PaneKind::Lissajous;
-        case PaneKind::Lissajous: return PaneKind::Spectrum;
+        case PaneKind::Lissajous: return PaneKind::Pan;
+        case PaneKind::Pan: return PaneKind::Spectrum;
         case PaneKind::Spectrum: break;
         }
         return PaneKind::Meters;
@@ -37,6 +39,7 @@ namespace acr {
         case PaneKind::Waveform: return "waveform";
         case PaneKind::Scope: return "scope";
         case PaneKind::Lissajous: return "lissajous";
+        case PaneKind::Pan: return "pan";
         case PaneKind::Spectrum: break;
         }
         return "spectrum";
@@ -48,6 +51,7 @@ namespace acr {
         if (s == "waveform") return PaneKind::Waveform;
         if (s == "scope") return PaneKind::Scope;
         if (s == "lissajous") return PaneKind::Lissajous;
+        if (s == "pan") return PaneKind::Pan;
         if (s == "spectrum") return PaneKind::Spectrum;
         return std::nullopt;
     }
@@ -57,6 +61,7 @@ namespace acr {
         case ViewKind::Waveform: return PaneKind::Waveform;
         case ViewKind::Scope: return PaneKind::Scope;
         case ViewKind::Lissajous: return PaneKind::Lissajous;
+        case ViewKind::Pan: return PaneKind::Pan;
         case ViewKind::Spectrum: return PaneKind::Spectrum;
         case ViewKind::Hidden: break;
         }

@@ -5,7 +5,7 @@
 using namespace acr;
 
 TEST_CASE("表示名と解釈は往復する", "[view]") {
-    for (ViewKind v : {ViewKind::Waveform, ViewKind::Scope, ViewKind::Lissajous, ViewKind::Spectrum, ViewKind::Hidden}) {
+    for (ViewKind v : {ViewKind::Waveform, ViewKind::Scope, ViewKind::Lissajous, ViewKind::Pan, ViewKind::Spectrum, ViewKind::Hidden}) {
         const auto parsed = parse_view_kind(view_kind_name(v));
         REQUIRE(parsed.has_value());
         CHECK(*parsed == v);

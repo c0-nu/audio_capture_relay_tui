@@ -12,7 +12,8 @@ namespace acr {
     PlotPoint lissajous_point(const StereoFrame& f, LissajousMode mode) {
         if (mode == LissajousMode::MidSide) {
             // 45° 回してから 1/√2 倍したもの。L/R が ±1 に収まっていれば ±1 に収まる。
-            return {(f.l - f.r) * 0.5f, (f.l + f.r) * 0.5f};
+            // 横は R-L。左に寄った音が左へ傾く(ゴニオメーターの慣例。L-R にすると左右が逆に見える)。
+            return {(f.r - f.l) * 0.5f, (f.l + f.r) * 0.5f};
         }
         return {f.l, f.r};
     }

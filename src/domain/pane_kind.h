@@ -14,12 +14,13 @@ namespace acr {
         Waveform,  // 以下はビジュアライザ。v で巡回する
         Scope,
         Lissajous,
+        Pan,       // 横 = 定位、縦 = モノラル(pan_scope.h)
         Spectrum,
     };
 
     bool is_visualizer(PaneKind k);
 
-    // v の巡回(波形 -> オシロ -> リサージュ -> スペクトラム -> 波形)。ビジュアライザ以外はそのまま。
+    // v の巡回(波形 -> オシロ -> リサージュ -> 定位 -> スペクトラム -> 波形)。ビジュアライザ以外はそのまま。
     PaneKind next_visualizer(PaneKind k);
 
     // レイアウトモードでの中身の切り替え。全種類を巡回する。

@@ -119,13 +119,15 @@ TEST_CASE("知らない中身が入った保存形式は読まない", "[panes]"
 }
 
 TEST_CASE("種類の巡回", "[panes]") {
+    CHECK(next_visualizer(PaneKind::Lissajous) == PaneKind::Pan);
+    CHECK(next_visualizer(PaneKind::Pan) == PaneKind::Spectrum);
     CHECK(next_visualizer(PaneKind::Spectrum) == PaneKind::Waveform);
     CHECK(next_visualizer(PaneKind::Meters) == PaneKind::Meters);
     PaneKind k = PaneKind::Meters;
-    for (int i = 0; i < 6; ++i) k = next_pane_kind(k);
+    for (int i = 0; i < 7; ++i) k = next_pane_kind(k);
     CHECK(k == PaneKind::Meters);
     for (PaneKind p : {PaneKind::Meters, PaneKind::Details, PaneKind::Waveform, PaneKind::Scope,
-                       PaneKind::Lissajous, PaneKind::Spectrum}) {
+                       PaneKind::Lissajous, PaneKind::Pan, PaneKind::Spectrum}) {
         CHECK(parse_pane_kind(pane_kind_name(p)) == p);
     }
     CHECK_FALSE(pane_kind_of(ViewKind::Hidden).has_value());

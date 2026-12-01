@@ -23,6 +23,7 @@ set(DOMAIN_SOURCES
     src/domain/meter_display.cpp
     src/domain/oscilloscope.cpp
     src/domain/output_mix.cpp
+    src/domain/pan_scope.cpp
     src/domain/pane_kind.cpp
     src/domain/pane_set.cpp
     src/domain/pcm_ring.cpp
@@ -127,6 +128,7 @@ if(ACR_BUILD_TESTS)
         tests/test_meter_display.cpp
         tests/test_oscilloscope.cpp
         tests/test_output_mix.cpp
+        tests/test_pan_scope.cpp
         tests/test_pane_set.cpp
         tests/test_pcm_ring.cpp
         tests/test_sample_history.cpp

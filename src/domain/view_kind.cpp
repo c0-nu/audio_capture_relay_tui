@@ -7,6 +7,7 @@ namespace acr {
         case ViewKind::Waveform: return "waveform";
         case ViewKind::Scope: return "scope";
         case ViewKind::Lissajous: return "lissajous";
+        case ViewKind::Pan: return "pan";
         case ViewKind::Spectrum: return "spectrum";
         case ViewKind::Hidden: break;
         }
@@ -17,6 +18,7 @@ namespace acr {
         if (s == "waveform") return ViewKind::Waveform;
         if (s == "scope") return ViewKind::Scope;
         if (s == "lissajous") return ViewKind::Lissajous;
+        if (s == "pan") return ViewKind::Pan;
         if (s == "spectrum") return ViewKind::Spectrum;
         if (s == "none") return ViewKind::Hidden;
         return std::nullopt;

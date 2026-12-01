@@ -46,8 +46,16 @@ TEST_CASE("リサージュの軸の取り方", "[lissajous]") {
     CHECK(p.x == Catch::Approx(0.0f));
     CHECK(p.y == Catch::Approx(0.5f));
     p = lissajous_point(anti, LissajousMode::MidSide);
-    CHECK(p.x == Catch::Approx(0.5f));
+    CHECK(p.x == Catch::Approx(-0.5f));
     CHECK(p.y == Catch::Approx(0.0f));
+
+    // 左だけの音は左上、右だけの音は右上へ傾く(ゴニオメーターの向き)
+    p = lissajous_point({0.5f, 0.0f}, LissajousMode::MidSide);
+    CHECK(p.x < 0.0f);
+    CHECK(p.y > 0.0f);
+    p = lissajous_point({0.0f, 0.5f}, LissajousMode::MidSide);
+    CHECK(p.x > 0.0f);
+    CHECK(p.y > 0.0f);
 
     // フルスケールでも ±1 に収まる
     p = lissajous_point({1.0f, 1.0f}, LissajousMode::MidSide);
