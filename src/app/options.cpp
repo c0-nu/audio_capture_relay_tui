@@ -23,12 +23,13 @@ namespace acr {
         << "  --chunk-ms MS           Read/write chunk size. Default: 20.\n"
         << "  --no-relay             Only capture and visualize. No playback stream is created.\n"
         << "  --no-tui               Print plain status instead of full-screen TUI.\n"
-        << "  --view VIEW            Initial main view: waveform (default), scope, lissajous,\n"
-        << "                         spectrum, or none.\n"
+        << "  --view VIEW            Start from the default layout with this visualizer:\n"
+        << "                         waveform (default), scope, lissajous, spectrum, or none.\n"
+        << "                         Without it, the layout saved on the last exit is used.\n"
         << "                         Cycle at runtime with v.\n"
         << "  --no-waveform          Same as --view none.\n"
         << "  --waveform-style STYLE  envelope (default) or line. Switchable at runtime with s.\n"
-        << "  --details              Start with the details panel open (toggle with d).\n"
+        << "  --details              Start with the details pane open (toggle with d).\n"
         << "  --low-latency          Shorthand for --chunk-ms 5 --latency-ms 60 (default is about 130ms).\n"
         << "                         Explicit --chunk-ms / --latency-ms still win.\n"
         << "  --version              Show version.\n"
@@ -122,6 +123,7 @@ namespace acr {
                 opt.tui = false;
             } else if (a == "--no-waveform") {
                 opt.view = ViewKind::Hidden;
+                opt.view_given = true;
             } else if (a == "--view") {
                 auto v = need_value(a);
                 if (!v) return usage_error();
@@ -131,6 +133,7 @@ namespace acr {
                     return usage_error();
                 }
                 opt.view = *view;
+                opt.view_given = true;
             } else if (a == "--details") {
                 opt.details = true;
             } else if (a == "--waveform-style") {

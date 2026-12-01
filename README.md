@@ -78,8 +78,8 @@ cd packaging && makepkg -si
 ./build/audio_capture_relay --sink hdmi     # choose the output sink
 ./build/audio_capture_relay --no-relay      # capture and visualize only, no playback
 ./build/audio_capture_relay --no-tui        # one-line status instead of the TUI
-./build/audio_capture_relay --view scope    # start with the oscilloscope (waveform / scope / lissajous / spectrum / none)
-./build/audio_capture_relay --details       # start with the details panel open
+./build/audio_capture_relay --view scope    # start from the default layout with the oscilloscope (waveform / scope / lissajous / spectrum / none)
+./build/audio_capture_relay --details       # start with the details pane open
 ```
 
 Waveform drawing style:
@@ -95,10 +95,38 @@ Waveform drawing style:
 
 Press `s` to switch at any time. The style applies to the oscilloscope as well.
 
-### Main views
+### Panes and layout
 
-`v` cycles the main view: **waveform → scope → lissajous → spectrum → hidden**. Start in a given one with
-`--view waveform|scope|lissajous|spectrum|none` (`--no-waveform` is the same as `--view none`).
+Below the header the screen is split into **panes**: the level meters, the visualizers and the
+details are each a pane. The default layout is the meters on top and one visualizer below.
+The selected pane has a highlighted title; arrow keys or Tab move the selection, and
+`v` / `s` / `{ }` / `[ ]` act on the selected pane only, so two panes can show the same
+visualizer with different settings.
+
+Press `w` to rearrange. The bottom line always lists the keys that work at that moment:
+
+| Key (layout mode) | Action |
+|---|---|
+| arrows | select a pane |
+| `a`, then an arrow | add a new pane on that side of the selected one |
+| `x` | close the selected pane |
+| `m`, then arrows | swap the selected pane with its neighbour (repeat; Enter when done) |
+| `r`, then an arrow, Enter, then arrows | pick an edge, then move it one cell at a time (Enter when done) |
+| `c` | change what the selected pane shows (meters / details / waveform / scope / lissajous / spectrum) |
+| `R` | reset to the default layout |
+| Enter, Esc or `w` | leave layout mode |
+
+The layout is saved on exit to `$XDG_CONFIG_HOME/audio_capture_relay/layout` (or
+`~/.config/audio_capture_relay/layout`) and restored on the next start. Giving `--view`
+(or `--no-waveform`) starts from the default layout instead and does not save, so a
+one-off look does not overwrite a layout you built. An unreadable layout file is
+reported on the error line and the default is used.
+
+### Visualizers
+
+In a visualizer pane, `v` cycles **waveform → scope → lissajous → spectrum**. The default layout
+starts with the one given by `--view waveform|scope|lissajous|spectrum|none` (`none` leaves only
+the meters; `--no-waveform` is the same as `--view none`).
 
 | View | Shows |
 |---|---|
@@ -139,12 +167,14 @@ sent to a headset), so it shows up in `--list` and can be selected with `--sourc
 | `q` | quit |
 | `+` / `-` | software volume |
 | `m` | mute / unmute |
-| `v` | cycle the main view (waveform / scope / lissajous / spectrum / hidden) |
-| `s` | drawing style (envelope / line, or bars / line on the spectrum); on the Lissajous view, the axes (L/R or mid/side) |
-| `[` / `]` | scope time span, shorter / longer (scope only) |
-| `{` / `}` | display zoom: x1, x2, x4, x8, x16, then `auto` (display only — the sound is not touched) |
-| `p` or Space | freeze / unfreeze the main view (audio and meters keep running) |
-| `d` | show / hide details (device names, chunk size, drift-correction counters) |
+| arrows / Tab | select a pane |
+| `w` | layout mode (add, close, move and resize panes; see above) |
+| `v` | cycle the selected visualizer (waveform / scope / lissajous / spectrum) |
+| `s` | drawing style of the selected pane (envelope / line, or bars / line on the spectrum); on a Lissajous pane, the axes (L/R or mid/side) |
+| `[` / `]` | scope time span, shorter / longer (scope panes only) |
+| `{` / `}` | display zoom of the selected pane: x1, x2, x4, x8, x16, then `auto` (display only — the sound is not touched) |
+| `p` or Space | freeze / unfreeze all visualizers (audio and meters keep running) |
+| `d` | show / hide the details pane (device names, chunk size, drift-correction counters) at the bottom |
 
 The meters are in dBFS from −60 to 0: the solid part is RMS, the shaded part reaches up
 to the peak, and the number is the peak. They turn yellow from −6 dB and red from −1 dB.
@@ -235,7 +265,7 @@ Thinner buffers starve more easily when the CPU stalls. A starved chunk fades to
 over a few milliseconds (and bumps `underruns`), which is inaudible once but should be
 answered by raising `--latency-ms` if it repeats.
 
-These counters live in the details panel (`d`, or start with `--details`).
+These counters live in the details pane (`d`, or start with `--details`).
 `pads` counts chunks that were *not* starved but still needed a frame or two of filler
 because of drift correction. A nonzero value is normal. If the requested target is
 physically impossible, the tool settles at the shallowest level it can actually hold and

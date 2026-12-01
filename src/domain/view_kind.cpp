@@ -2,17 +2,6 @@
 
 namespace acr {
 
-    ViewKind next_view(ViewKind v) {
-        switch (v) {
-        case ViewKind::Waveform: return ViewKind::Scope;
-        case ViewKind::Scope: return ViewKind::Lissajous;
-        case ViewKind::Lissajous: return ViewKind::Spectrum;
-        case ViewKind::Spectrum: return ViewKind::Hidden;
-        case ViewKind::Hidden: break;
-        }
-        return ViewKind::Waveform;
-    }
-
     const char* view_kind_name(ViewKind v) {
         switch (v) {
         case ViewKind::Waveform: return "waveform";

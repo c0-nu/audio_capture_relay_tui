@@ -14,9 +14,10 @@ namespace acr {
         bool list = false;                // --list
         bool relay_enabled = true;        // --no-relay で false(取り込んで表示するだけ)
         bool tui = true;                  // --no-tui で false
-        ViewKind view = ViewKind::Waveform; // --view(主表示の初期値)。--no-waveform は --view none と同じ
+        ViewKind view = ViewKind::Waveform; // --view(既定のレイアウトに置くビジュアライザ)。--no-waveform は --view none と同じ
+        bool view_given = false;          // --view / --no-waveform を明示したか。明示したら保存済みのレイアウトを使わない
         WaveformStyle waveform_style = WaveformStyle::Envelope; // --waveform-style
-        bool details = false;             // --details(TUI の詳細表示を開いた状態で始める)
+        bool details = false;             // --details(詳細の枠を開いた状態で始める)
         bool interactive_select = false;  // --select
         std::string source_arg;           // --source の値
         std::string sink_arg;             // --sink の値(空なら既定の sink)

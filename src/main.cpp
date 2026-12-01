@@ -2,6 +2,7 @@
 // ここだけが全レイヤを知っている: 引数を解析し、source を決め、共有状態を作り、
 // capture / playback / 表示 を配線して回す。処理の中身はここに書かない。
 
+#include "adapters/layout_store.h"
 #include "adapters/plain_status.h"
 #include "adapters/pulse_capture.h"
 #include "adapters/pulse_playback.h"
@@ -85,18 +86,40 @@ int main(int argc, char** argv) {
         playback = std::thread(acr::run_playback, std::ref(st), std::cref(opt.relay));
     }
 
+    // 枠のレイアウトは前回の終了時に保存したものを使う。--view を明示したときは既定から始め、
+    // 保存もしない(一度だけ別の画面で見たいときに、作り込んだレイアウトを上書きしないため)。
+    const std::string layout_path = acr::layout_file_path();
+    const bool use_saved_layout = !opt.view_given;
+    std::optional<acr::PaneSet> final_panes;
+
     if (opt.tui) {
         acr::TuiSettings tui;
-        tui.view = opt.view;
-        tui.waveform_style = opt.waveform_style;
-        tui.details = opt.details;
-        acr::run_tui(st, opt.relay, tui);
+        tui.defaults.relay = opt.relay_enabled;
+        tui.defaults.view = opt.view;
+        tui.defaults.style = opt.waveform_style;
+        tui.defaults.details = opt.details;
+
+        std::string read_error;
+        const auto saved = use_saved_layout ? acr::read_layout_file(layout_path, read_error) : std::nullopt;
+        if (!read_error.empty()) st.errors.report("Layout: " + read_error);
+        const acr::InitialPanes initial = acr::initial_panes(saved, tui.defaults, use_saved_layout);
+        if (initial.saved_unreadable) st.errors.report("Saved layout is unreadable, using the default: " + layout_path);
+        tui.panes = initial.panes;
+
+        final_panes = acr::run_tui(st, opt.relay, tui);
     }
     else acr::run_plain_status(st);
 
     st.request_stop();
     if (capture.joinable()) capture.join();
     if (playback.joinable()) playback.join();
+
+    if (final_panes && use_saved_layout) {
+        std::string write_error;
+        if (!acr::write_layout_file(layout_path, acr::panes_to_text(*final_panes), write_error)) {
+            std::cerr << "Failed to save the layout: " << write_error << "\n";
+        }
+    }
 
     // TUI 中は画面を壊さないよう stderr に出していないので、閉じたあとに出す。
     auto err = st.errors.snapshot();

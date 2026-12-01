@@ -23,6 +23,8 @@ set(DOMAIN_SOURCES
     src/domain/meter_display.cpp
     src/domain/oscilloscope.cpp
     src/domain/output_mix.cpp
+    src/domain/pane_kind.cpp
+    src/domain/pane_set.cpp
     src/domain/pcm_ring.cpp
     src/domain/sample_history.cpp
     src/domain/screen_layout.cpp
@@ -45,7 +47,7 @@ target_compile_options(tiling PRIVATE -Wall -Wextra -Wpedantic)
 
 add_library(acr_domain STATIC ${DOMAIN_SOURCES})
 target_include_directories(acr_domain PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(acr_domain PUBLIC Threads::Threads)
+target_link_libraries(acr_domain PUBLIC tiling Threads::Threads)
 target_compile_options(acr_domain PRIVATE -Wall -Wextra -Wpedantic)
 
 if(ACR_BUILD_APP)
@@ -64,6 +66,7 @@ if(ACR_BUILD_APP)
         src/adapters/pulse_capture.cpp
         src/adapters/pulse_playback.cpp
         src/adapters/pulse_device_lister.cpp
+        src/adapters/layout_store.cpp
         src/adapters/tui_ncurses.cpp
     )
 
@@ -124,6 +127,7 @@ if(ACR_BUILD_TESTS)
         tests/test_meter_display.cpp
         tests/test_oscilloscope.cpp
         tests/test_output_mix.cpp
+        tests/test_pane_set.cpp
         tests/test_pcm_ring.cpp
         tests/test_sample_history.cpp
         tests/test_screen_layout.cpp

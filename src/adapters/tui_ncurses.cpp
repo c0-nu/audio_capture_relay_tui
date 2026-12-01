@@ -8,6 +8,8 @@
 #include "domain/spectrum.h"
 #include "domain/text_util.h"
 #include "domain/waveform.h"
+#include "tiling/editor.h"
+#include "tiling/layout.h"
 
 #include <ncurses.h>
 
@@ -15,6 +17,7 @@
 #include <chrono>
 #include <iomanip>
 #include <locale.h>
+#include <map>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -29,47 +32,78 @@ namespace acr {
         constexpr int COLOR_ALERT = 3;
         constexpr int COLOR_INFO = 4;
 
+        // 枠ごとの、フレームをまたぐ状態(設定ではなく描画の途中経過)。
+        struct PaneRuntime {
+            float auto_gain = 0.0f;       // auto 拡大の現在値。0 は未決定
+            std::vector<float> held_db;   // スペクトラムのゆっくり落とした表示値
+        };
+
         // 表示スレッドだけが持つ状態。他のスレッドは知らなくてよいので SharedState に置かない。
-        struct ViewState {
-            ViewKind view = ViewKind::Waveform;
-            WaveformStyle style = WaveformStyle::Envelope; // 波形とオシロで共通
-            LissajousMode lissajous = LissajousMode::LeftRight; // リサージュでの s の切り替え先
-            SpectrumStyle spectrum = SpectrumStyle::Bars;       // スペクトラムでの s の切り替え先
-            bool details = false;
-            bool frozen = false; // 主表示の更新を止めて眺める。音とメーターは止めない
-            int scope_timebase = SCOPE_DEFAULT_TIMEBASE; // SCOPE_TIMEBASES_MS の添字
-            int gain_level = DISPLAY_GAIN_DEFAULT;       // 主表示の縦の拡大(波形とオシロで共通)
-            float auto_gain = 0.0f;                      // auto のときの現在値。0 は未決定
+        struct TuiState {
+            PaneSet panes;
+            tiling::PaneId focus = 1;  // v / s / { } / [ ] が効く枠
+            bool frozen = false;       // 主表示の更新を止めて眺める。音とメーターは止めない
+            bool layout_mode = false;  // w で入る。枠の追加・移動・境界の調整
+            tiling::EditorState editor;
+            std::map<tiling::PaneId, PaneRuntime> runtime;
         };
 
-        // 主表示が描画間で使い回すバッファ。20fps のループでヒープ確保を繰り返さないよう保持する。
-        // 止めている間はここを取り直さないので、描き方・時間軸・端末幅を変えても手元のデータで描き直せる。
-        struct ViewBuffers {
-            std::vector<WaveBucket> wave;      // 波形: WaveHistory の写し
-            std::vector<StereoFrame> samples;  // オシロ・リサージュ: SampleHistory の写し
-            std::vector<WaveBucket> scope;     // オシロ: samples を列ごとに畳んだもの
-            SpectrumAnalyzer analyzer;         // スペクトラム: 窓関数と FFT の作業領域
-            std::vector<float> bins;           // スペクトラム: ビンごとの振幅
-            std::vector<float> columns;        // スペクトラム: ドット列ごとの振幅
-            std::vector<float> held_db;        // スペクトラム: ゆっくり落とした表示値(dB)
-            WaveformRenderBuffer render;
+        // 履歴の写し。止めている間はここを取り直さないので、描き方・時間軸・枠の大きさを
+        // 変えても手元のデータで描き直せる。
+        struct Histories {
+            std::vector<WaveBucket> wave;     // 波形: WaveHistory の写し
+            std::vector<StereoFrame> samples; // オシロ・リサージュ・スペクトラム: SampleHistory の写し
         };
 
-        // 表示中の主表示が読む履歴だけを写す。
-        void take_snapshot(const SharedState& st, ViewKind view, ViewBuffers& buf) {
-            switch (view) {
-            case ViewKind::Waveform: st.wave.snapshot(buf.wave); break;
-            case ViewKind::Scope:
-            case ViewKind::Lissajous:
-            case ViewKind::Spectrum: st.samples.snapshot(buf.samples, st.samples.capacity()); break;
-            case ViewKind::Hidden: break;
+        // 描画の作業領域。20fps のループでヒープ確保を繰り返さないよう使い回す。
+        struct Scratch {
+            std::vector<WaveBucket> scope;  // オシロ: samples を列ごとに畳んだもの
+            SpectrumAnalyzer analyzer;      // スペクトラム: 窓関数と FFT の作業領域
+            std::vector<float> bins;        // スペクトラム: ビンごとの振幅(1 フレームに 1 回だけ計算)
+            bool bins_ready = false;
+            std::vector<float> columns;     // スペクトラム: ドット列ごとの振幅
+            BrailleBuffer render;
+        };
+
+        bool reads_wave(PaneKind k) { return k == PaneKind::Waveform; }
+        bool reads_samples(PaneKind k) {
+            return k == PaneKind::Scope || k == PaneKind::Lissajous || k == PaneKind::Spectrum;
+        }
+
+        // 表示中の枠が読む履歴だけを写す。
+        void take_snapshots(const SharedState& st, const PaneSet& panes, Histories& h) {
+            bool wave = false;
+            bool samples = false;
+            for (const auto& [id, s] : panes.settings) {
+                wave = wave || reads_wave(s.kind);
+                samples = samples || reads_samples(s.kind);
             }
+            if (wave) st.wave.snapshot(h.wave);
+            if (samples) st.samples.snapshot(h.samples, st.samples.capacity());
         }
 
         // 止めた瞬間は全部写す。止めたまま v で切り替えても、同じ時点の絵になるように。
-        void take_all_snapshots(const SharedState& st, ViewBuffers& buf) {
-            st.wave.snapshot(buf.wave);
-            st.samples.snapshot(buf.samples, st.samples.capacity());
+        void take_all_snapshots(const SharedState& st, Histories& h) {
+            st.wave.snapshot(h.wave);
+            st.samples.snapshot(h.samples, st.samples.capacity());
+        }
+
+        // 最初に選ぶ枠。ビジュアライザがあればそれ(v / s がすぐ効くように)。
+        tiling::PaneId first_focus(const PaneSet& set) {
+            for (tiling::PaneId id : tiling::panes(set.layout)) {
+                if (is_visualizer(set.settings.at(id).kind)) return id;
+            }
+            return tiling::panes(set.layout).front();
+        }
+
+        // 枠が消えたあとの後始末。選択と途中経過を、残っている枠に合わせる。
+        void sync_after_change(TuiState& ts) {
+            for (auto it = ts.runtime.begin(); it != ts.runtime.end();) {
+                if (ts.panes.settings.count(it->first) == 0) it = ts.runtime.erase(it);
+                else ++it;
+            }
+            if (!tiling::contains(ts.panes.layout, ts.focus)) ts.focus = first_focus(ts.panes);
+            ts.editor.focus = ts.focus;
         }
 
         void init_screen() {
@@ -81,6 +115,7 @@ namespace acr {
             nodelay(stdscr, TRUE);
             keypad(stdscr, TRUE);
             curs_set(0);
+            set_escdelay(25); // Esc でレイアウトモードを抜けるとき、既定の 1 秒待ちは長すぎる
 
             if (has_colors()) {
                 start_color();
@@ -102,69 +137,190 @@ namespace acr {
             if (attr != 0) attroff(attr);
         }
 
+        std::optional<tiling::Direction> arrow_direction(int ch) {
+            switch (ch) {
+            case KEY_LEFT: return tiling::Direction::Left;
+            case KEY_RIGHT: return tiling::Direction::Right;
+            case KEY_UP: return tiling::Direction::Up;
+            case KEY_DOWN: return tiling::Direction::Down;
+            default: return std::nullopt;
+            }
+        }
+
+        // ---- キー入力 ----
+
+        // 選んでいる枠にだけ効くキー。意味は枠の中身ごとに違う。
+        void handle_pane_key(TuiState& ts, int ch) {
+            PaneSettings& p = ts.panes.settings.at(ts.focus);
+            if (!is_visualizer(p.kind)) return;
+
+            if (ch == 'v' || ch == 'V') {
+                p.kind = next_visualizer(p.kind);
+                ts.runtime.erase(ts.focus); // 前の中身の途中経過(auto 拡大・落下中の値)を持ち越さない
+            } else if (ch == '{' || ch == '}') {
+                p.gain_level = ch == '}' ? display_gain_up(p.gain_level) : display_gain_down(p.gain_level);
+                // auto に入り直したら、ゆっくり上げずに目標へ飛ばす。
+                if (!display_gain_is_auto(p.gain_level)) ts.runtime[ts.focus].auto_gain = 0.0f;
+            } else if (p.kind == PaneKind::Scope && ch == '[') {
+                p.scope_timebase = std::max(0, p.scope_timebase - 1);
+            } else if (p.kind == PaneKind::Scope && ch == ']') {
+                p.scope_timebase = std::min(SCOPE_TIMEBASE_COUNT - 1, p.scope_timebase + 1);
+            } else if (ch == 's' || ch == 'S') {
+                // s は中身ごとに意味が違う。リサージュでは軸の取り方、それ以外では描き方。
+                if (p.kind == PaneKind::Lissajous) {
+                    p.lissajous = p.lissajous == LissajousMode::LeftRight ? LissajousMode::MidSide
+                                                                          : LissajousMode::LeftRight;
+                } else if (p.kind == PaneKind::Spectrum) {
+                    p.spectrum = p.spectrum == SpectrumStyle::Bars ? SpectrumStyle::Line : SpectrumStyle::Bars;
+                } else {
+                    p.style = p.style == WaveformStyle::Envelope ? WaveformStyle::Line : WaveformStyle::Envelope;
+                }
+            }
+        }
+
+        void handle_normal_key(SharedState& st, TuiState& ts, int ch, tiling::Rect area) {
+            if (st.relay_enabled && (ch == '+' || ch == '=')) {
+                st.volume.store(std::clamp(st.volume.load() + 0.05f, 0.0f, 4.0f));
+            } else if (st.relay_enabled && (ch == '-' || ch == '_')) {
+                st.volume.store(std::clamp(st.volume.load() - 0.05f, 0.0f, 4.0f));
+            } else if (st.relay_enabled && (ch == 'm' || ch == 'M')) {
+                st.muted.store(!st.muted.load());
+            } else if (ch == 'p' || ch == 'P' || ch == ' ') {
+                ts.frozen = !ts.frozen;
+            } else if (ch == 'd' || ch == 'D') {
+                ts.panes = toggle_details(ts.panes, st.relay_enabled);
+                sync_after_change(ts);
+            } else if (ch == 'w' || ch == 'W') {
+                ts.layout_mode = true;
+                ts.editor.mode = tiling::EditMode::Select;
+                ts.editor.focus = ts.focus;
+            } else if (auto dir = arrow_direction(ch)) {
+                const auto placement = tiling::place(ts.panes.layout, area, pane_place_options());
+                if (auto n = tiling::neighbor(placement, ts.focus, *dir)) ts.focus = *n;
+            } else if (ch == '\t' || ch == KEY_BTAB) {
+                const auto ids = tiling::panes(ts.panes.layout);
+                const auto it = std::find(ids.begin(), ids.end(), ts.focus);
+                const std::size_t i = static_cast<std::size_t>(it - ids.begin());
+                const std::size_t n = ids.size();
+                ts.focus = ids[ch == '\t' ? (i + 1) % n : (i + n - 1) % n];
+            } else {
+                handle_pane_key(ts, ch);
+            }
+        }
+
+        std::optional<tiling::EditInput> edit_input_of(int ch, tiling::EditMode mode) {
+            using I = tiling::EditInput;
+            switch (ch) {
+            case KEY_LEFT: return I::Left;
+            case KEY_RIGHT: return I::Right;
+            case KEY_UP: return I::Up;
+            case KEY_DOWN: return I::Down;
+            case '\n':
+            case '\r':
+            case KEY_ENTER: return I::Confirm;
+            case 27: return I::Cancel; // Esc
+            case 'a':
+            case 'A': return I::Add;
+            case 'x':
+            case 'X': return I::Close;
+            case 'm':
+            case 'M': return I::Move;
+            case 'r': return I::Resize;
+            case 'w':
+            case 'W':
+                // 入ったときと同じキーで抜けられるように(Select のときだけ)。
+                if (mode == tiling::EditMode::Select) return I::Confirm;
+                return std::nullopt;
+            default: return std::nullopt;
+            }
+        }
+
+        void handle_layout_key(TuiState& ts, int ch, tiling::Rect area, const PaneDefaults& defaults) {
+            const bool selecting = ts.editor.mode == tiling::EditMode::Select;
+            if (selecting && (ch == 'c' || ch == 'C')) {
+                // 中身の切り替え。メーター・詳細も含めて全種類を巡回する。
+                PaneSettings& p = ts.panes.settings.at(ts.editor.focus);
+                p.kind = next_pane_kind(p.kind);
+                ts.runtime.erase(ts.editor.focus);
+                return;
+            }
+            if (selecting && ch == 'R') {
+                // 既定に戻す。壊れたレイアウトが保存され続けるのを防ぐ逃げ道。
+                ts.panes = default_panes(defaults);
+                ts.runtime.clear();
+                ts.focus = first_focus(ts.panes);
+                ts.editor.focus = ts.focus;
+                return;
+            }
+            const auto in = edit_input_of(ch, ts.editor.mode);
+            if (!in) return;
+
+            const tiling::EditResult r = tiling::edit(ts.panes.layout, ts.editor, *in, area, pane_place_options());
+            ts.panes = apply_edit(ts.panes, r, defaults.style);
+            ts.editor = r.state;
+            ts.focus = r.state.focus;
+            if (r.closed) ts.runtime.erase(*r.closed);
+            if (r.finished) ts.layout_mode = false;
+        }
+
         // 溜まっているキーをすべて処理する。
-        void handle_keys(SharedState& st, ViewState& vs) {
+        void handle_keys(SharedState& st, TuiState& ts, tiling::Rect area, const PaneDefaults& defaults) {
             int ch = getch();
             while (ch != ERR) {
-                if (ch == 'q' || ch == 'Q') {
-                    st.request_stop();
-                } else if (st.relay_enabled && (ch == '+' || ch == '=')) {
-                    st.volume.store(std::clamp(st.volume.load() + 0.05f, 0.0f, 4.0f));
-                } else if (st.relay_enabled && (ch == '-' || ch == '_')) {
-                    st.volume.store(std::clamp(st.volume.load() - 0.05f, 0.0f, 4.0f));
-                } else if (st.relay_enabled && (ch == 'm' || ch == 'M')) {
-                    st.muted.store(!st.muted.load());
-                } else if (ch == 'v' || ch == 'V') {
-                    vs.view = next_view(vs.view);
-                } else if (vs.view != ViewKind::Hidden && (ch == '{' || ch == '}')) {
-                    vs.gain_level = ch == '}' ? display_gain_up(vs.gain_level) : display_gain_down(vs.gain_level);
-                    // auto に入り直したら、ゆっくり上げずに目標へ飛ばす。
-                    if (!display_gain_is_auto(vs.gain_level)) vs.auto_gain = 0.0f;
-                } else if (vs.view == ViewKind::Scope && ch == '[') {
-                    vs.scope_timebase = std::max(0, vs.scope_timebase - 1);
-                } else if (vs.view == ViewKind::Scope && ch == ']') {
-                    vs.scope_timebase = std::min(SCOPE_TIMEBASE_COUNT - 1, vs.scope_timebase + 1);
-                } else if (ch == 's' || ch == 'S') {
-                    // s は主表示ごとに意味が違う。リサージュでは軸の取り方、それ以外では描き方。
-                    if (vs.view == ViewKind::Lissajous) {
-                        vs.lissajous = vs.lissajous == LissajousMode::LeftRight ? LissajousMode::MidSide
-                                                                                : LissajousMode::LeftRight;
-                    } else if (vs.view == ViewKind::Spectrum) {
-                        vs.spectrum = vs.spectrum == SpectrumStyle::Bars ? SpectrumStyle::Line : SpectrumStyle::Bars;
-                    } else {
-                        vs.style = vs.style == WaveformStyle::Envelope ? WaveformStyle::Line : WaveformStyle::Envelope;
-                    }
-                } else if (ch == 'p' || ch == 'P' || ch == ' ') {
-                    vs.frozen = !vs.frozen;
-                } else if (ch == 'd' || ch == 'D') {
-                    vs.details = !vs.details;
-                }
+                if (ch == 'q' || ch == 'Q') st.request_stop();
+                else if (ch == KEY_RESIZE) {}
+                else if (ts.layout_mode) handle_layout_key(ts, ch, area, defaults);
+                else handle_normal_key(st, ts, ch, area);
                 ch = getch();
             }
         }
 
-        // ASCII / 日本語混じりの 1 行。端末幅を超えないようセル幅で切る。
-        void draw_text(int row, int col, int cols, const std::string& text) {
-            const int room = cols - 1 - col;
-            if (room <= 0) return;
-            mvaddstr(row, col, shorten(text, room).c_str());
+        // ---- 描画の小道具 ----
+
+        // 1 行を [x, x + w) に収めて書く。セル幅で切る(日本語は 1 文字 2 セル)。
+        void draw_text(int row, int x, int w, const std::string& text) {
+            if (w <= 0) return;
+            mvaddstr(row, x, shorten(text, w).c_str());
         }
+
+        // 左から順に書いていき、枠の右端を越えないようにする。
+        struct LineWriter {
+            int row = 0;
+            int x = 0;
+            int end = 0;
+
+            void put(const std::string& s, int color = 0, int attr = 0) {
+                const int room = end - x;
+                if (room <= 0) return;
+                const std::string fitted = shorten(s, room);
+                color_on(color, attr);
+                mvaddstr(row, x, fitted.c_str());
+                color_off(color, attr);
+                x += display_width(fitted);
+            }
+        };
+
+        enum class TitleStyle { Normal, Focused, Editing };
 
         // "── title ─────" の見出し。罫線は 1 セル 3 バイトなので、セル数で数えて伸ばす。
-        void draw_rule(int row, int cols, const std::string& title) {
-            std::string line = "── ";
-            const std::string head = shorten(title, std::max(0, cols - 6));
-            line += head;
-            line += ' ';
-            int used = 3 + display_width(head) + 1;
-            for (; used < cols - 1; ++used) line += "─";
-            color_on(COLOR_INFO);
-            mvaddstr(row, 0, line.c_str());
-            color_off(COLOR_INFO);
+        void draw_title(int row, int x, int w, const std::string& title, TitleStyle style) {
+            if (w <= 0) return;
+            const int title_color = style == TitleStyle::Editing ? COLOR_WARN : COLOR_INFO;
+            const int title_attr = style == TitleStyle::Normal ? 0 : (A_BOLD | A_REVERSE);
+
+            LineWriter out{row, x, x + w};
+            const std::string head = shorten(" " + title + " ", std::max(0, w - 3));
+            out.put("──", COLOR_INFO);
+            out.put(head, title_color, title_attr);
+            std::string rest;
+            for (int used = 2 + display_width(head); used < w; ++used) rest += "─";
+            out.put(rest, COLOR_INFO);
         }
 
+        // ---- ヘッダ・エラー・キー一覧 ----
+
         // 1 行目: 左にアプリ名と入出力、右に音量などの状態。
-        void draw_header(const SharedState& st, const ViewState& vs, int row, int cols) {
+        void draw_header(const SharedState& st, const TuiState& ts, int row, int cols) {
             // 右側は ASCII だけで組む(バイト数 = セル数として右寄せできるように)。
             std::ostringstream right;
             if (st.relay_enabled) {
@@ -176,7 +332,7 @@ namespace acr {
             std::string status = right.str();
             int right_len = static_cast<int>(status.size())
                             + (muted ? 6 : 0)          // " MUTED"
-                            + (vs.frozen ? 7 : 0);     // " FROZEN"
+                            + (ts.frozen ? 7 : 0);     // " FROZEN"
 
             std::string flow = st.source_description;
             if (st.relay_enabled) {
@@ -186,7 +342,7 @@ namespace acr {
 
             const std::string app = "AudioCaptureRelay  ";
             color_on(0, A_BOLD);
-            draw_text(row, 0, cols, app);
+            draw_text(row, 0, cols - 1, app);
             color_off(0, A_BOLD);
             // 左は右側と重ならない幅で切る。
             const int left_room = cols - 1 - right_len - 2 - static_cast<int>(app.size());
@@ -202,7 +358,7 @@ namespace acr {
                 color_off(COLOR_WARN, A_BOLD);
                 col += 6;
             }
-            if (vs.frozen) {
+            if (ts.frozen) {
                 color_on(COLOR_INFO, A_BOLD);
                 mvaddstr(row, col, " FROZEN");
                 color_off(COLOR_INFO, A_BOLD);
@@ -214,9 +370,67 @@ namespace acr {
             std::ostringstream line;
             line << "Error: " << err.message << "  (" << err.count << " total)";
             color_on(COLOR_ALERT);
-            draw_text(row, 0, cols, line.str());
+            draw_text(row, 0, cols - 1, line.str());
             color_off(COLOR_ALERT);
         }
+
+        // キー一覧。選んでいる枠とモードによって効くキーが違うので、毎回組み立てる。
+        void draw_footer(const SharedState& st, const TuiState& ts, int row, int cols) {
+            LineWriter out{row, 0, cols - 1};
+            if (!ts.layout_mode) {
+                const PaneKind kind = ts.panes.settings.at(ts.focus).kind;
+                // レイアウトモードの入口(w)は狭い端末でも切れないよう前に置く。
+                std::string s = "q quit  ";
+                if (st.relay_enabled) s += "+/- vol  m mute  ";
+                s += "w layout  ";
+                if (tiling::panes(ts.panes.layout).size() > 1) s += "tab pane  ";
+                if (is_visualizer(kind)) s += "v view  s style  { } gain  ";
+                if (kind == PaneKind::Scope) s += "[ ] time  ";
+                s += "p freeze  d details";
+                out.put(s);
+                return;
+            }
+
+            using M = tiling::EditMode;
+            std::string mode;
+            std::string keys;
+            switch (ts.editor.mode) {
+            case M::Select: {
+                mode = "LAYOUT";
+                const auto in = tiling::available_inputs(ts.panes.layout, ts.editor);
+                const auto has = [&](tiling::EditInput i) { return std::find(in.begin(), in.end(), i) != in.end(); };
+                if (has(tiling::EditInput::Left)) keys += "arrows select  ";
+                keys += "a add  ";
+                if (has(tiling::EditInput::Close)) keys += "x close  ";
+                if (has(tiling::EditInput::Move)) keys += "m move  ";
+                if (has(tiling::EditInput::Resize)) keys += "r resize  ";
+                keys += "c content  R reset  Enter done";
+                break;
+            }
+            case M::ChooseSide:
+                mode = "ADD";
+                keys = "arrows: side for the new pane  Esc cancel";
+                break;
+            case M::Move:
+                mode = "MOVE";
+                keys = "arrows: swap with the neighbor  Enter done";
+                break;
+            case M::ChooseEdge:
+                mode = "RESIZE";
+                keys = "arrows: pick an edge  Enter start  Esc cancel";
+                break;
+            case M::MoveEdge: {
+                mode = "RESIZE";
+                const bool lr = ts.editor.edge == tiling::Direction::Left || ts.editor.edge == tiling::Direction::Right;
+                keys = std::string(lr ? "left/right" : "up/down") + ": move the edge  Enter done";
+                break;
+            }
+            }
+            out.put(" " + mode + " ", COLOR_WARN, A_BOLD | A_REVERSE);
+            out.put("  " + keys);
+        }
+
+        // ---- 枠の中身 ----
 
         int zone_color(LevelZone z) {
             switch (z) {
@@ -227,11 +441,11 @@ namespace acr {
             return COLOR_OK;
         }
 
-        // L / R の 2 行。バーは dBFS(-60〜0)で、rms を塗り・peak までを薄く塗る。
-        void draw_meters(const SharedState& st, int row, int cols) {
+        // L / R の 2 行(+ 中継時はレイテンシ行)。バーは dBFS(-60〜0)で、rms を塗り・peak までを薄く塗る。
+        void draw_meters(const SharedState& st, const RelayConfig& cfg, tiling::Rect body) {
             // "L " + バー + " pk -12.3dB" + "  CLIP 100.0%" が収まる幅にする。
             constexpr int fixed_cells = 2 + 11 + 13 + 1;
-            const int bar_width = std::clamp(cols - fixed_cells, 8, 64);
+            const int bar_width = std::clamp(body.w - fixed_cells, 8, 64);
 
             const float clips = st.clip_ratio.load();
             std::ostringstream clip_text;
@@ -240,30 +454,23 @@ namespace acr {
 
             const float rms[2] = {st.rms_l.load(), st.rms_r.load()};
             const float peak[2] = {st.peak_l.load(), st.peak_r.load()};
-            for (int ch = 0; ch < 2; ++ch) {
-                const int r = row + ch;
-                mvaddstr(r, 0, ch == 0 ? "L " : "R ");
-                const int color = zone_color(level_zone(peak[ch]));
-                color_on(color);
-                addstr(level_bar(rms[ch], peak[ch], bar_width).c_str()); // ちょうど bar_width セル
-                color_off(color);
+            for (int ch = 0; ch < 2 && ch < body.h; ++ch) {
+                LineWriter out{body.y + ch, body.x, body.x + body.w};
+                out.put(ch == 0 ? "L " : "R ");
+                out.put(level_bar(rms[ch], peak[ch], bar_width), zone_color(level_zone(peak[ch])));
                 std::ostringstream db;
                 db << " pk " << std::setw(7) << format_db(peak[ch]); // 最長 7 文字に揃えて桁を動かさない
-                addstr(db.str().c_str());
-
+                out.put(db.str());
                 // クリップ率は L / R 合算の値なので、R の行にだけ出す。
                 if (ch == 1) {
-                    if (clips > 0.0f) color_on(COLOR_ALERT, A_BOLD);
-                    addstr(clip_text.str().c_str());
-                    if (clips > 0.0f) color_off(COLOR_ALERT, A_BOLD);
+                    if (clips > 0.0f) out.put(clip_text.str(), COLOR_ALERT, A_BOLD);
+                    else out.put(clip_text.str());
                 }
             }
-        }
 
-        void draw_latency(const SharedState& st, const RelayConfig& cfg, int row, int cols) {
+            if (!st.relay_enabled || body.h < 3) return;
             const auto ms = [](std::int64_t frames) { return frames_to_ms(static_cast<double>(frames)); };
             const std::int64_t drift_ms = st.drift_ms.load();
-
             std::ostringstream line;
             line << std::fixed << std::setprecision(0)
             << "Latency " << ms(st.smoothed_total_frames.load()) << " / " << cfg.latency_ms << "ms";
@@ -272,10 +479,10 @@ namespace acr {
             line << "  ring " << ms(static_cast<std::int64_t>(st.ring.frames_buffered()))
             << " + out " << ms(st.downstream_frames.load())
             << "  drift " << (drift_ms >= 0 ? "+" : "") << drift_ms << "ms";
-            draw_text(row, 0, cols, line.str());
+            draw_text(body.y + 2, body.x, body.w, line.str());
         }
 
-        // d で開く詳細。普段は要らないが、調べるときに要る値をまとめる。
+        // 普段は要らないが、調べるときに要る値をまとめる。
         std::vector<std::string> details_lines(const SharedState& st, const RelayConfig& cfg) {
             std::vector<std::string> lines;
             lines.push_back("Source  " + st.source_name + (st.source_is_monitor ? "  [monitor]" : "  [input]"));
@@ -301,151 +508,201 @@ namespace acr {
             return lines;
         }
 
-        void draw_braille(const ScreenLayout& l, const WaveformRenderBuffer& render) {
-            for (int i = 0; i < static_cast<int>(render.lines.size()) && i < l.view_body_rows; ++i) {
-                mvaddstr(l.view_body_row + i, 0, render.lines[static_cast<std::size_t>(i)].c_str());
+        void draw_details(const SharedState& st, const RelayConfig& cfg, tiling::Rect body) {
+            const auto lines = details_lines(st, cfg);
+            for (int i = 0; i < body.h && i < static_cast<int>(lines.size()); ++i) {
+                draw_text(body.y + i, body.x, body.w, lines[static_cast<std::size_t>(i)]);
+            }
+        }
+
+        void draw_braille(tiling::Rect body, const BrailleBuffer& render) {
+            for (int i = 0; i < static_cast<int>(render.lines.size()) && i < body.h; ++i) {
+                mvaddstr(body.y + i, body.x, render.lines[static_cast<std::size_t>(i)].c_str());
             }
         }
 
         // 描くもののピークから、今回使う拡大率を決める(auto ならここで 1 フレーム進める)。
-        float applied_gain(ViewState& vs, float peak, float dt_seconds) {
-            if (!display_gain_is_auto(vs.gain_level)) return display_gain_fixed(vs.gain_level);
-            vs.auto_gain = auto_gain_step(vs.auto_gain, peak, dt_seconds);
-            return vs.auto_gain;
+        // 止めている間は auto を進めない(止めた時点の絵を保つ)。
+        float applied_gain(const PaneSettings& p, PaneRuntime& rt, float peak, float dt) {
+            if (!display_gain_is_auto(p.gain_level)) return display_gain_fixed(p.gain_level);
+            rt.auto_gain = auto_gain_step(rt.auto_gain, peak, dt);
+            return rt.auto_gain;
         }
 
-        void draw_waveform(ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf, float dt) {
-            const float gain = applied_gain(vs, wave_peak(buf.wave), dt);
-            draw_rule(l.view_title_row, cols,
-                      std::string("waveform (mono) [") + waveform_style_name(vs.style) + "] ["
-                      + display_gain_label(vs.gain_level, gain) + "]"
-                      + (vs.frozen ? " [frozen]" : ""));
-            render_braille_waveform(buf.wave, std::max(1, cols - 1), l.view_body_rows, vs.style, buf.render, gain);
-            draw_braille(l, buf.render);
-        }
-
-        void draw_scope(ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf, float dt) {
-            const int width = std::max(1, cols - 1);
-            const int ms = SCOPE_TIMEBASES_MS[vs.scope_timebase];
-            const auto window = static_cast<std::size_t>(frames_per_ms_span(ms));
-            // 点字 1 セルは横 2 ドットなので、ドット列と同じ数に畳めば 1 列 = 1 バケットになる。
-            const ScopeTrigger trig = make_scope_buckets(buf.samples, window,
-                                                         static_cast<std::size_t>(width) * 2, buf.scope);
-
-            const float gain = applied_gain(vs, wave_peak(buf.scope), dt);
-
+        // 枠 1 つ分の見出しと本体。見出しの文字列を返し、本体はここで描く。
+        std::string draw_visualizer(const PaneSettings& p, PaneRuntime& rt, tiling::Rect body,
+                                    const Histories& h, Scratch& sc, bool frozen, float dt) {
+            const float gain_dt = frozen ? 0.0f : dt;
             std::ostringstream title;
-            title << "scope (mono) " << ms << "ms [" << waveform_style_name(vs.style) << "] ["
-                  << display_gain_label(vs.gain_level, gain) << "]";
-            if (!trig.triggered) title << " [no trigger]";
-            if (vs.frozen) title << " [frozen]";
-            draw_rule(l.view_title_row, cols, title.str());
-
-            render_braille_waveform(buf.scope, width, l.view_body_rows, vs.style, buf.render, gain);
-            draw_braille(l, buf.render);
-        }
-
-        void draw_lissajous(ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf, float dt) {
-            const float gain = applied_gain(vs, lissajous_peak(buf.samples, vs.lissajous), dt);
-            draw_rule(l.view_title_row, cols,
-                      std::string("lissajous [") + lissajous_mode_label(vs.lissajous) + "] ["
-                      + display_gain_label(vs.gain_level, gain) + "]"
-                      + (vs.frozen ? " [frozen]" : ""));
-            render_braille_lissajous(buf.samples, std::max(1, cols - 1), l.view_body_rows, vs.lissajous, gain, buf.render);
-            draw_braille(l, buf.render);
-        }
-
-        void draw_spectrum(ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf, float dt) {
-            const int width = std::max(1, cols - 1);
-            // 高さに余裕があれば最下行を周波数の目盛りにする。
-            const bool axis = l.view_body_rows >= 4;
-            const int plot_rows = axis ? l.view_body_rows - 1 : l.view_body_rows;
-
-            buf.analyzer.analyze(buf.samples, buf.bins);
-            spectrum_columns(buf.bins, width * 2, buf.columns);
-            // 止めている間は落とさない(止めた時点の表示を保つ)。
-            hold_spectrum(buf.held_db, buf.columns, vs.frozen ? 0.0f : dt);
-
-            float peak = 0.0f;
-            for (float a : buf.columns) peak = std::max(peak, a);
-            const float gain = applied_gain(vs, peak, dt);
-
-            draw_rule(l.view_title_row, cols,
-                      std::string("spectrum (mono) [") + spectrum_style_name(vs.spectrum) + "] ["
-                      + display_gain_label(vs.gain_level, gain) + "]"
-                      + (vs.frozen ? " [frozen]" : ""));
-            render_braille_spectrum(buf.held_db, width, plot_rows, vs.spectrum, gain, buf.render);
-            draw_braille(l, buf.render);
-            if (axis) {
-                color_on(COLOR_INFO);
-                mvaddstr(l.view_body_row + plot_rows, 0, spectrum_axis(width).c_str());
-                color_off(COLOR_INFO);
+            switch (p.kind) {
+            case PaneKind::Waveform: {
+                const float gain = applied_gain(p, rt, wave_peak(h.wave), gain_dt);
+                title << "waveform (mono) [" << waveform_style_name(p.style) << "] ["
+                      << display_gain_label(p.gain_level, gain) << "]";
+                render_braille_waveform(h.wave, body.w, body.h, p.style, sc.render, gain);
+                draw_braille(body, sc.render);
+                break;
             }
-        }
-
-        void draw_view(ViewState& vs, const ScreenLayout& l, int cols, ViewBuffers& buf, float dt) {
-            switch (vs.view) {
-            case ViewKind::Waveform: draw_waveform(vs, l, cols, buf, dt); return;
-            case ViewKind::Scope: draw_scope(vs, l, cols, buf, dt); return;
-            case ViewKind::Lissajous: draw_lissajous(vs, l, cols, buf, dt); return;
-            case ViewKind::Spectrum: draw_spectrum(vs, l, cols, buf, dt); return;
-            case ViewKind::Hidden: break;
+            case PaneKind::Scope: {
+                const int ms = SCOPE_TIMEBASES_MS[p.scope_timebase];
+                const auto window = static_cast<std::size_t>(frames_per_ms_span(ms));
+                // 点字 1 セルは横 2 ドットなので、ドット列と同じ数に畳めば 1 列 = 1 バケットになる。
+                const ScopeTrigger trig = make_scope_buckets(h.samples, window,
+                                                             static_cast<std::size_t>(body.w) * 2, sc.scope);
+                const float gain = applied_gain(p, rt, wave_peak(sc.scope), gain_dt);
+                title << "scope (mono) " << ms << "ms [" << waveform_style_name(p.style) << "] ["
+                      << display_gain_label(p.gain_level, gain) << "]";
+                if (!trig.triggered) title << " [no trigger]";
+                render_braille_waveform(sc.scope, body.w, body.h, p.style, sc.render, gain);
+                draw_braille(body, sc.render);
+                break;
             }
-            draw_rule(l.view_title_row, cols, "view hidden (v to cycle)");
+            case PaneKind::Lissajous: {
+                const float gain = applied_gain(p, rt, lissajous_peak(h.samples, p.lissajous), gain_dt);
+                title << "lissajous [" << lissajous_mode_label(p.lissajous) << "] ["
+                      << display_gain_label(p.gain_level, gain) << "]";
+                render_braille_lissajous(h.samples, body.w, body.h, p.lissajous, gain, sc.render);
+                draw_braille(body, sc.render);
+                break;
+            }
+            case PaneKind::Spectrum: {
+                // 高さに余裕があれば最下行を周波数の目盛りにする。
+                const bool axis = body.h >= 4;
+                const int plot_rows = axis ? body.h - 1 : body.h;
+
+                if (!sc.bins_ready) {
+                    sc.analyzer.analyze(h.samples, sc.bins);
+                    sc.bins_ready = true;
+                }
+                spectrum_columns(sc.bins, body.w * 2, sc.columns);
+                // 止めている間は落とさない(止めた時点の表示を保つ)。
+                hold_spectrum(rt.held_db, sc.columns, gain_dt);
+
+                float peak = 0.0f;
+                for (float a : sc.columns) peak = std::max(peak, a);
+                const float gain = applied_gain(p, rt, peak, gain_dt);
+
+                title << "spectrum (mono) [" << spectrum_style_name(p.spectrum) << "] ["
+                      << display_gain_label(p.gain_level, gain) << "]";
+                render_braille_spectrum(rt.held_db, body.w, plot_rows, p.spectrum, gain, sc.render);
+                draw_braille(body, sc.render);
+                if (axis) {
+                    color_on(COLOR_INFO);
+                    mvaddstr(body.y + plot_rows, body.x, spectrum_axis(body.w).c_str());
+                    color_off(COLOR_INFO);
+                }
+                break;
+            }
+            case PaneKind::Meters:
+            case PaneKind::Details: break;
+            }
+            if (frozen) title << " [frozen]";
+            return title.str();
         }
 
-        // キー一覧。主表示によって効くキーが違うので、毎回組み立てる。
-        std::string footer_text(const SharedState& st, const ViewState& vs) {
-            std::string s = "q quit  ";
-            if (st.relay_enabled) s += "+/- volume  m mute  ";
-            s += "v view  ";
-            if (vs.view != ViewKind::Hidden) s += "s style  { } gain  ";
-            if (vs.view == ViewKind::Scope) s += "[ ] time  ";
-            s += "p freeze  d details";
-            return s;
+        void draw_pane(const SharedState& st, const RelayConfig& cfg, TuiState& ts, const tiling::Placed& placed,
+                       const Histories& h, Scratch& sc, float dt) {
+            const tiling::Rect r = placed.rect;
+            if (r.w <= 0 || r.h <= 0) return;
+            const PaneSettings& p = ts.panes.settings.at(placed.pane);
+            const tiling::Rect body{r.x, r.y + PANE_TITLE_ROWS, r.w, r.h - PANE_TITLE_ROWS};
+
+            std::string title;
+            if (p.kind == PaneKind::Meters) {
+                title = "levels";
+                draw_meters(st, cfg, body);
+            } else if (p.kind == PaneKind::Details) {
+                title = "details";
+                draw_details(st, cfg, body);
+            } else {
+                title = draw_visualizer(p, ts.runtime[placed.pane], body, h, sc, ts.frozen, dt);
+            }
+
+            TitleStyle style = TitleStyle::Normal;
+            if (placed.pane == ts.focus) style = ts.layout_mode ? TitleStyle::Editing : TitleStyle::Focused;
+            draw_title(r.y, r.x, r.w, title, style);
+        }
+
+        // 左右に並んだ枠の間の縦線。
+        void draw_separators(const tiling::Placement& placement) {
+            color_on(COLOR_INFO);
+            for (const tiling::Separator& s : placement.separators) {
+                if (s.axis != tiling::Axis::Row) continue;
+                for (int i = 0; i < s.length; ++i) mvaddstr(s.y + i, s.x, "│");
+            }
+            color_off(COLOR_INFO);
+        }
+
+        // 境界の調整中は、選んでいる辺を太線で示す。
+        void draw_selected_edge(const TuiState& ts, const tiling::Placement& placement, tiling::Rect area) {
+            if (!ts.layout_mode) return;
+            if (ts.editor.mode != tiling::EditMode::ChooseEdge && ts.editor.mode != tiling::EditMode::MoveEdge) return;
+            const auto it = std::find_if(placement.panes.begin(), placement.panes.end(),
+                                         [&](const tiling::Placed& p) { return p.pane == ts.focus; });
+            if (it == placement.panes.end()) return;
+            const tiling::Rect r = it->rect;
+            const int bottom = area.y + area.h;
+            const int right = area.x + area.w;
+
+            color_on(COLOR_WARN, A_BOLD);
+            switch (ts.editor.edge) {
+            case tiling::Direction::Left:
+            case tiling::Direction::Right: {
+                const int x = ts.editor.edge == tiling::Direction::Right ? r.x + r.w : r.x - 1;
+                if (x >= area.x && x < right)
+                    for (int y = r.y; y < r.y + r.h; ++y) mvaddstr(y, x, "┃");
+                break;
+            }
+            case tiling::Direction::Up:
+            case tiling::Direction::Down: {
+                // 上下の境界は下側の枠の見出しの行。その行の、この枠の幅の分だけを太線にする。
+                const int y = ts.editor.edge == tiling::Direction::Up ? r.y : r.y + r.h;
+                if (y >= area.y && y < bottom)
+                    for (int x = r.x; x < r.x + r.w && x < right; ++x) mvaddstr(y, x, "━");
+                break;
+            }
+            }
+            color_off(COLOR_WARN, A_BOLD);
         }
 
     } // namespace
 
-    void run_tui(SharedState& st, const RelayConfig& cfg, const TuiSettings& initial) {
+    PaneSet run_tui(SharedState& st, const RelayConfig& cfg, const TuiSettings& initial) {
         init_screen();
 
-        ViewState vs;
-        vs.view = initial.view;
-        vs.style = initial.waveform_style;
-        vs.details = initial.details;
+        TuiState ts;
+        ts.panes = initial.panes;
+        ts.focus = first_focus(ts.panes);
+        ts.editor.focus = ts.focus;
 
-        ViewBuffers view_buffers;
+        Histories histories;
+        Scratch scratch;
         bool was_frozen = false;
         auto last_frame = std::chrono::steady_clock::now();
 
         while (st.is_running()) {
-            handle_keys(st, vs);
+            int rows = 0, cols = 0;
+            getmaxyx(stdscr, rows, cols);
+            const auto err = st.errors.snapshot();
+
+            LayoutRequest req;
+            req.rows = rows;
+            req.cols = cols;
+            req.error_line = err.count > 0;
+            const ScreenLayout l = layout_screen(req);
+
+            handle_keys(st, ts, l.panes, initial.defaults);
 
             const auto now = std::chrono::steady_clock::now();
             const float dt = std::chrono::duration<float>(now - last_frame).count();
             last_frame = now;
 
             // 止めている間は写し直さない(手元のデータで描き直す)。
-            if (vs.frozen && !was_frozen) take_all_snapshots(st, view_buffers);
-            else if (!vs.frozen) take_snapshot(st, vs.view, view_buffers);
-            was_frozen = vs.frozen;
+            if (ts.frozen && !was_frozen) take_all_snapshots(st, histories);
+            else if (!ts.frozen) take_snapshots(st, ts.panes, histories);
+            was_frozen = ts.frozen;
 
             erase();
-
-            int rows = 0, cols = 0;
-            getmaxyx(stdscr, rows, cols);
-
-            const auto err = st.errors.snapshot();
-            const std::vector<std::string> details = vs.details ? details_lines(st, cfg) : std::vector<std::string>{};
-
-            LayoutRequest req;
-            req.rows = rows;
-            req.cols = cols;
-            req.error_line = err.count > 0;
-            req.latency_line = st.relay_enabled;
-            req.details_lines = static_cast<int>(details.size());
-            const ScreenLayout l = layout_screen(req);
 
             if (!l.fits) {
                 mvaddstr(0, 0, "Terminal too small.");
@@ -454,21 +711,22 @@ namespace acr {
                 continue;
             }
 
-            draw_header(st, vs, l.header_row, cols);
+            draw_header(st, ts, l.header_row, cols);
             if (l.error_row >= 0) draw_error(err, l.error_row, cols);
-            draw_meters(st, l.meter_row, cols);
-            if (l.latency_row >= 0) draw_latency(st, cfg, l.latency_row, cols);
-            for (int i = 0; i < l.details_rows; ++i) {
-                draw_text(l.details_row + i, 0, cols, details[static_cast<std::size_t>(i)]);
-            }
-            draw_view(vs, l, cols, view_buffers, dt);
-            draw_text(l.footer_row, 0, cols, footer_text(st, vs));
+
+            const tiling::Placement placement = tiling::place(ts.panes.layout, l.panes, pane_place_options());
+            scratch.bins_ready = false;
+            for (const tiling::Placed& p : placement.panes) draw_pane(st, cfg, ts, p, histories, scratch, dt);
+            draw_separators(placement);
+            draw_selected_edge(ts, placement, l.panes);
+            draw_footer(st, ts, l.footer_row, cols);
 
             refresh();
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
 
         endwin();
+        return ts.panes;
     }
 
 } // namespace acr
