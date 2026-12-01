@@ -181,12 +181,12 @@ namespace acr {
             } else if (p.kind == PaneKind::Scope && ch == ']') {
                 p.scope_timebase = std::min(SCOPE_TIMEBASE_COUNT - 1, p.scope_timebase + 1);
             } else if (ch == 's' || ch == 'S') {
-                // s は中身ごとに意味が違う。リサージュでは軸の取り方、それ以外では描き方。
+                // s は中身ごとに意味が違う。リサージュと定位スコープでは軸の取り方、それ以外では描き方。
                 if (p.kind == PaneKind::Lissajous) {
                     p.lissajous = p.lissajous == LissajousMode::LeftRight ? LissajousMode::MidSide
                                                                           : LissajousMode::LeftRight;
                 } else if (p.kind == PaneKind::Pan) {
-                    // 描き方は 1 つだけ(点)。
+                    p.pan = p.pan == PanMode::Position ? PanMode::Phase : PanMode::Position;
                 } else if (p.kind == PaneKind::Spectrum) {
                     p.spectrum = p.spectrum == SpectrumStyle::Bars ? SpectrumStyle::Line : SpectrumStyle::Bars;
                 } else {
@@ -432,7 +432,7 @@ namespace acr {
                 if (st.relay_enabled) s += "+/- vol  m mute  ";
                 s += "w layout  ";
                 if (tiling::panes(ts.panes.layout).size() > 1) s += "tab pane  ";
-                if (is_visualizer(kind)) s += kind == PaneKind::Pan ? "v view  { } gain  " : "v view  s style  { } gain  ";
+                if (is_visualizer(kind)) s += "v view  s style  { } gain  ";
                 if (kind == PaneKind::Scope) s += "[ ] time  ";
                 s += "p freeze  d details";
                 out.put(s);
@@ -614,17 +614,26 @@ namespace acr {
                 break;
             }
             case PaneKind::Pan: {
-                // 高さに余裕があれば最下行を L / C / R の目盛りにする。
+                // 高さに余裕があれば下に目盛りの行、さらに余裕があれば位相相関の行を置く。
                 const bool axis = body.h >= 4;
-                const int plot_rows = axis ? body.h - 1 : body.h;
-                const float gain = applied_gain(p, rt, pan_peak(h.samples), gain_dt);
-                title << "pan [x=L..R y=mono] [" << display_gain_label(p.gain_level, gain) << "]";
-                render_braille_pan(h.samples, body.w, plot_rows, gain, sc.render);
+                const bool corr = body.h >= 6;
+                const int plot_rows = body.h - (axis ? 1 : 0) - (corr ? 1 : 0);
+                const float gain = applied_gain(p, rt, pan_peak(h.samples, p.pan), gain_dt);
+                title << "pan [" << pan_mode_label(p.pan) << "] [" << display_gain_label(p.gain_level, gain) << "]";
+                render_braille_pan(h.samples, body.w, plot_rows, p.pan, gain, sc.render);
                 draw_braille(body, sc.render);
                 if (axis) {
                     color_on(COLOR_INFO);
-                    mvaddstr(body.y + plot_rows, body.x, pan_axis(body.w).c_str());
+                    mvaddstr(body.y + plot_rows, body.x, pan_axis(body.w, p.pan).c_str());
                     color_off(COLOR_INFO);
+                }
+                if (corr) {
+                    // 逆相寄り(負)は赤、それ以外は普段の色。
+                    const auto c = stereo_correlation(h.samples);
+                    const int color = c && *c < 0.0f ? COLOR_ALERT : COLOR_INFO;
+                    color_on(color);
+                    mvaddstr(body.y + plot_rows + 1, body.x, correlation_bar(c, body.w).c_str());
+                    color_off(color);
                 }
                 break;
             }

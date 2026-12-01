@@ -7,6 +7,7 @@
 // 出したとき、片方だけ拡大する、といったことができる。
 #include "domain/lissajous.h"
 #include "domain/oscilloscope.h"
+#include "domain/pan_scope.h"
 #include "domain/pane_kind.h"
 #include "domain/display_gain.h"
 #include "domain/spectrum.h"
@@ -27,6 +28,7 @@ namespace acr {
         WaveformStyle style = WaveformStyle::Envelope;     // 波形とオシロの描き方
         LissajousMode lissajous = LissajousMode::LeftRight; // リサージュの軸
         SpectrumStyle spectrum = SpectrumStyle::Bars;      // スペクトラムの描き方
+        PanMode pan = PanMode::Position;                   // 定位スコープの横軸
         int scope_timebase = SCOPE_DEFAULT_TIMEBASE;       // SCOPE_TIMEBASES_MS の添字
         int gain_level = DISPLAY_GAIN_DEFAULT;             // 縦の拡大
     };
