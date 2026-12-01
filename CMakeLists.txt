@@ -39,7 +39,7 @@ set(DOMAIN_SOURCES
 
 # tiling/ … タイル型レイアウトの核(枠の木・矩形・保存形式)。acr にも依存しない。
 # いずれ別リポジトリへ切り出す前提で、ここだけで閉じている(標準ライブラリだけ)。
-add_library(tiling STATIC src/tiling/layout.cpp)
+add_library(tiling STATIC src/tiling/editor.cpp src/tiling/layout.cpp)
 target_include_directories(tiling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_options(tiling PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -140,7 +140,7 @@ if(ACR_BUILD_TESTS)
     target_compile_options(acr_tests PRIVATE -Wall -Wextra -Wpedantic)
 
     # tiling は acr と別のテスト。切り出すときにそのまま持っていける。
-    add_executable(tiling_tests tests/tiling/test_layout.cpp)
+    add_executable(tiling_tests tests/tiling/test_editor.cpp tests/tiling/test_layout.cpp)
     target_link_libraries(tiling_tests PRIVATE tiling Catch2::Catch2WithMain)
     target_compile_options(tiling_tests PRIVATE -Wall -Wextra -Wpedantic)
 

@@ -308,3 +308,26 @@ TEST_CASE("固定の大きさも保存形式で往復する", "[tiling]") {
     CHECK_FALSE(from_text("(col 3x a b)").has_value());
     CHECK_FALSE(from_text("(col 99999999999 a b)").has_value());
 }
+
+TEST_CASE("全体の外側に枠を足せる", "[tiling]") {
+    const Layout l = three_panes();
+    const SplitResult r = split_root(l, Direction::Down);
+    CHECK(r.created == 4);
+    CHECK(panes(r.layout) == std::vector<PaneId>{1, 2, 3, 4});
+    const Placement p = place(r.layout, {0, 0, 81, 24});
+    CHECK(same(rect_of(p, 4), {0, 12, 81, 12})); // 画面幅いっぱい
+
+    const SplitResult top = split_root(make_layout(), Direction::Up);
+    CHECK(panes(top.layout) == std::vector<PaneId>{2, 1});
+}
+
+TEST_CASE("座標から枠を引ける。境界線の上は無し", "[tiling]") {
+    const Placement p = place(three_panes(), {0, 0, 81, 24});
+    CHECK(pane_at(p, 0, 0) == PaneId{1});
+    CHECK(pane_at(p, 39, 23) == PaneId{1});
+    CHECK_FALSE(pane_at(p, 40, 5).has_value()); // 縦の境界線
+    CHECK(pane_at(p, 41, 11) == PaneId{2});
+    CHECK(pane_at(p, 41, 12) == PaneId{3});
+    CHECK_FALSE(pane_at(p, 81, 0).has_value());
+    CHECK_FALSE(pane_at(p, -1, 0).has_value());
+}

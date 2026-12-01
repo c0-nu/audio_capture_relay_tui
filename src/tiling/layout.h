@@ -74,6 +74,9 @@ namespace tiling {
     // target を 2 つに割り、side の側に新しい枠を作る。元の枠は反対側に残る。
     std::optional<SplitResult> split(const Layout& layout, PaneId target, Direction side);
 
+    // レイアウト全体の side の側に新しい枠を作る(例: 画面の一番下に横長の枠)。
+    SplitResult split_root(const Layout& layout, Direction side);
+
     // 枠を消し、兄弟がその場所を引き継ぐ。最後の 1 つは消せない。
     std::optional<Layout> close(const Layout& layout, PaneId pane);
 
@@ -113,6 +116,9 @@ namespace tiling {
     // 画面上で pane の direction 側にある枠。木の形ではなく位置で決める
     // (木の形で決めると、見た目の隣と食い違うことがある)。
     std::optional<PaneId> neighbor(const Placement& placement, PaneId pane, Direction direction);
+
+    // 点 (x, y) を含む枠。境界線の上や領域の外なら nullopt。
+    std::optional<PaneId> pane_at(const Placement& placement, int x, int y);
 
     // pane の edge の辺が、他の枠との境界になっているか(画面の端なら false)。
     bool has_edge(const Layout& layout, PaneId pane, Direction edge);

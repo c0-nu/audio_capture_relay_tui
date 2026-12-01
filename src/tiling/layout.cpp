@@ -295,6 +295,26 @@ namespace tiling {
         return res;
     }
 
+    SplitResult split_root(const Layout& layout, Direction side) {
+        SplitResult res{layout, layout.next_id};
+        Node new_leaf;
+        new_leaf.pane = res.created;
+
+        Node root;
+        root.axis = axis_of(side);
+        root.ratio = 0.5;
+        if (side == Direction::Left || side == Direction::Up) {
+            root.children.push_back(std::move(new_leaf));
+            root.children.push_back(std::move(res.layout.root));
+        } else {
+            root.children.push_back(std::move(res.layout.root));
+            root.children.push_back(std::move(new_leaf));
+        }
+        res.layout.root = std::move(root);
+        ++res.layout.next_id;
+        return res;
+    }
+
     std::optional<Layout> close(const Layout& layout, PaneId pane) {
         Path path;
         if (!find_path(layout.root, pane, path)) return std::nullopt;
@@ -381,6 +401,14 @@ namespace tiling {
             }
         }
         return best;
+    }
+
+    std::optional<PaneId> pane_at(const Placement& placement, int x, int y) {
+        for (const Placed& p : placement.panes) {
+            const Rect& r = p.rect;
+            if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return p.pane;
+        }
+        return std::nullopt;
     }
 
     bool has_edge(const Layout& layout, PaneId pane, Direction edge) {
