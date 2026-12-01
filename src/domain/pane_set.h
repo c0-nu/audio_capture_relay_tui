@@ -72,6 +72,11 @@ namespace acr {
     // 知らないラベルが 1 つでもあれば全体を読まない(中途半端に復元しない)。
     std::optional<PaneSet> panes_from_text(std::string_view text, WaveformStyle style);
 
+    // 別のモード(中継の有無)で保存したレイアウトを読んだとき、メーターと詳細の枠の高さを
+    // このモードの行数に合わせる。直すのは「もう片方のモードの標準の行数で固定」されている枠だけで、
+    // 利用者が動かした高さはそのまま。合わせないと 1〜2 行の空行が残るか、行が隠れる。
+    PaneSet adapt_fixed_rows(const PaneSet& set, bool relay);
+
     // 起動時の枠の組み。保存済みがあって使ってよいならそれ、無ければ既定。
     // 保存済みが読めなかったら既定にして saved_unreadable を立てる(エラー行に出すのは呼び出し側)。
     // --details は保存済みのレイアウトにも効かせる(詳細の枠が無ければ足す)。

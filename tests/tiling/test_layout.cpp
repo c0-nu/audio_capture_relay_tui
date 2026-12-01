@@ -269,6 +269,23 @@ TEST_CASE("セル数を固定した枠は端末が大きくなっても大きく
     CHECK_FALSE(fix_size(r->layout, 1, 0).has_value());
 }
 
+TEST_CASE("固定の枠の向きとセル数を読める", "[tiling]") {
+    auto r = split(make_layout(), 1, Direction::Down);
+    auto fixed = fix_size(r->layout, 1, 3);
+    auto f = fixed_size(*fixed, 1);
+    REQUIRE(f);
+    CHECK(f->axis == Axis::Column);
+    CHECK(f->cells == 3);
+    CHECK_FALSE(fixed_size(*fixed, 2)); // 固定されているのは兄弟の側
+    CHECK_FALSE(fixed_size(r->layout, 1)); // 割合
+    CHECK_FALSE(fixed_size(make_layout(), 1)); // 根
+
+    auto side = split(make_layout(), 1, Direction::Right);
+    auto right = fix_size(side->layout, side->created, 20);
+    REQUIRE(fixed_size(*right, side->created));
+    CHECK(fixed_size(*right, side->created)->axis == Axis::Row);
+}
+
 TEST_CASE("固定の枠も辺を動かせて、固定のまま大きさが変わる", "[tiling]") {
     auto r = split(make_layout(), 1, Direction::Down);
     auto fixed = fix_size(r->layout, 1, 3);

@@ -11,6 +11,18 @@ namespace acr {
             return s;
         }
 
+        // 中継の有無で行数が変わる枠の、もう片方のモードでの行数(なければ 0)と、このモードでの行数。
+        struct RowsByMode {
+            int other = 0;
+            int mine = 0;
+        };
+
+        RowsByMode rows_by_mode(PaneKind kind, bool relay) {
+            if (kind == PaneKind::Meters) return {meters_pane_rows(!relay), meters_pane_rows(relay)};
+            if (kind == PaneKind::Details) return {details_pane_rows(!relay), details_pane_rows(relay)};
+            return {};
+        }
+
     } // namespace
 
     int meters_pane_rows(bool relay) { return PANE_TITLE_ROWS + 2 + (relay ? 1 : 0); }
@@ -100,11 +112,23 @@ namespace acr {
         return set;
     }
 
+    PaneSet adapt_fixed_rows(const PaneSet& set, bool relay) {
+        PaneSet out = set;
+        for (const auto& [id, settings] : set.settings) {
+            const RowsByMode rows = rows_by_mode(settings.kind, relay);
+            if (rows.other == rows.mine) continue;
+            const auto fixed = tiling::fixed_size(out.layout, id);
+            if (!fixed || fixed->axis != tiling::Axis::Column || fixed->cells != rows.other) continue;
+            if (auto resized = tiling::fix_size(out.layout, id, rows.mine)) out.layout = std::move(*resized);
+        }
+        return out;
+    }
+
     InitialPanes initial_panes(const std::optional<std::string>& saved, const PaneDefaults& d, bool use_saved) {
         InitialPanes out;
         if (use_saved && saved) {
             if (auto parsed = panes_from_text(*saved, d.style)) {
-                out.panes = std::move(*parsed);
+                out.panes = adapt_fixed_rows(*parsed, d.relay);
                 if (d.details && !find_pane(out.panes, PaneKind::Details)) {
                     out.panes = toggle_details(out.panes, d.relay);
                 }

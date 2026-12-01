@@ -459,6 +459,15 @@ namespace tiling {
         return out;
     }
 
+    std::optional<FixedSize> fixed_size(const Layout& layout, PaneId pane) {
+        Path path;
+        if (!find_path(layout.root, pane, path) || path.empty()) return std::nullopt;
+        const Node& parent = node_at(layout.root, path, path.size() - 1);
+        const SizeMode mine = path.back() == 0 ? SizeMode::FirstCells : SizeMode::SecondCells;
+        if (parent.mode != mine) return std::nullopt;
+        return FixedSize{parent.axis, parent.cells};
+    }
+
     std::string to_text(const Layout& layout, const std::function<std::string(PaneId)>& label) {
         std::string out;
         write_node(layout.root, label, out);

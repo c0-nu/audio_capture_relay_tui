@@ -154,3 +154,31 @@ TEST_CASE("起動時は保存済みのレイアウトを使い、読めなけれ
     auto with_details = initial_panes(saved, d, true);
     CHECK(find_pane(with_details.panes, PaneKind::Details).has_value());
 }
+
+TEST_CASE("別のモードで保存したメーターと詳細の高さは、このモードの行数に合わせる", "[panes]") {
+    const auto load = [](const char* text, bool relay) {
+        PaneDefaults d;
+        d.relay = relay;
+        return panes_to_text(initial_panes(std::string(text), d, true).panes);
+    };
+    // 中継ありで保存 → --no-relay で開く(空行が残っていた)
+    CHECK(load("(col 4 meters waveform)", false) == "(col 3 meters waveform)");
+    // 逆向き(レイテンシの行が隠れていた)
+    CHECK(load("(col 3 meters waveform)", true) == "(col 4 meters waveform)");
+    // 詳細は下側の固定(負の数)。メーターと一緒に直る
+    CHECK(load("(col -5 (col 4 meters waveform) details)", false) == "(col -3 (col 3 meters waveform) details)");
+    CHECK(load("(col -3 (col 3 meters waveform) details)", true) == "(col -5 (col 4 meters waveform) details)");
+}
+
+TEST_CASE("利用者が動かした高さと、左右に並べた枠の幅はそのまま", "[panes]") {
+    const auto load = [](const char* text, bool relay) {
+        PaneDefaults d;
+        d.relay = relay;
+        return panes_to_text(initial_panes(std::string(text), d, true).panes);
+    };
+    CHECK(load("(col 6 meters waveform)", false) == "(col 6 meters waveform)");
+    CHECK(load("(col 4 meters waveform)", true) == "(col 4 meters waveform)");   // 同じモード
+    CHECK(load("(row 4 meters waveform)", false) == "(row 4 meters waveform)");   // 幅の固定
+    CHECK(load("(col 0.5000 meters waveform)", false) == "(col 0.5000 meters waveform)");
+    CHECK(load("(col 4 waveform meters)", false) == "(col 4 waveform meters)");   // 固定はメーターの側ではない
+}

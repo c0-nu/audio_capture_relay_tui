@@ -136,6 +136,13 @@ namespace tiling {
     // 既定のレイアウトを組むとき用。pane が根なら nullopt。
     std::optional<Layout> fix_size(const Layout& layout, PaneId pane, int cells);
 
+    // pane の側がセル数固定なら、その向き(親の Axis)とセル数。割合の枠や根なら nullopt。
+    struct FixedSize {
+        Axis axis = Axis::Row;
+        int cells = 0;
+    };
+    std::optional<FixedSize> fixed_size(const Layout& layout, PaneId pane);
+
     // 保存形式。例: (col 3 meters (row 0.5 scope spectrum))
     // 大きさは 小数 = 割合、正の整数 = 1 つ目の子のセル数、負の整数 = 2 つ目の子のセル数。
     // 葉は label が返す文字列(空白と括弧を含まないこと)。PaneId は保存しない。
