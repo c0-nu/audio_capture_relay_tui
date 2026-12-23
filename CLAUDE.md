@@ -81,6 +81,7 @@ src/
     pulse_capture.*         capture スレッドの本体(pa_simple_read)
     pulse_playback.*        playback スレッドの本体(pa_simple_write)
     tui_ncurses.*           全画面 TUI とキー入力(ncurses)
+    realtime.*              音のスレッドをリアルタイム優先度に上げる(rtkit、D-Bus)
     layout_store.*          枠のレイアウトの保存ファイルの読み書き(XDG_CONFIG_HOME)
     plain_status.*          --no-tui の 1 行ステータス(標準出力)
   app/                      CLI と組み立ての補助
@@ -155,6 +156,12 @@ Catch2 v3 はシステムにあればそれを使い、無ければ FetchContent
 | capture | `run_capture` | source から読む → 解析 → リングバッファへ積む |
 | playback | `run_playback` | リングバッファから取る → 音量適用 → 再生ストリームへ書く |
 | 表示(メイン) | `run_tui` / `run_plain_status` | 表示とキー入力 |
+
+capture / playback と、libpulse が内部で作る通信スレッド(`threaded-ml`)は、起動時に rtkit へ
+頼んでリアルタイム優先度(10。PipeWire の 20 より下)にする(`adapters/realtime.*`)。
+**通信スレッドも忘れないこと。** `pa_simple` の送受信はここを通るので、片方だけ上げても負荷中に
+待たされる。表示スレッドは上げない。dbus-1 か rtkit が無ければ普通の優先度のまま動き、
+通った本数は `rt`(TUI では詳細の `rt threads`)に出る。
 
 **`--no-relay` では playback スレッドを立てない。** 再生ストリームを作らないので、
 `pavucontrol` にも出ないしドリフト補正も動かない。capture もリングに積まない。

@@ -1,5 +1,6 @@
 #include "adapters/pulse_capture.h"
 
+#include "adapters/realtime.h"
 #include "domain/error_log.h"
 #include "domain/level_meter.h"
 
@@ -42,6 +43,8 @@ namespace acr {
         rec_attr.minreq = static_cast<uint32_t>(-1);
         rec_attr.fragsize = static_cast<uint32_t>(cfg.chunk_bytes());
 
+        promote_current_thread(st);
+
         int error = 0;
         pa_simple* rec = pa_simple_new(
             nullptr,
@@ -59,6 +62,8 @@ namespace acr {
             st.abort(std::string("pa_simple_new(record) failed: ") + pa_strerror(error));
             return;
         }
+
+        promote_pulse_threads(st);
 
         std::vector<int16_t> input(static_cast<std::size_t>(chunk_frames) * CHANNELS);
         ChunkAnalysis analysis; // 毎チャンク作り直さず使い回す

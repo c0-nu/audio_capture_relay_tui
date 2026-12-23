@@ -1,5 +1,6 @@
 #include "adapters/pulse_playback.h"
 
+#include "adapters/realtime.h"
 #include "domain/capture_wait.h"
 #include "domain/drift_control.h"
 #include "domain/error_log.h"
@@ -54,6 +55,8 @@ namespace acr {
         play_attr.minreq = static_cast<uint32_t>(chunk_bytes);
         play_attr.fragsize = static_cast<uint32_t>(-1);
 
+        promote_current_thread(st);
+
         int error = 0;
         pa_simple* play = pa_simple_new(
             nullptr,
@@ -71,6 +74,8 @@ namespace acr {
             st.abort(std::string("pa_simple_new(playback) failed: ") + pa_strerror(error));
             return;
         }
+
+        promote_pulse_threads(st);
 
         std::vector<int16_t> output(static_cast<std::size_t>(chunk_frames) * CHANNELS);
         std::vector<int16_t> popped_buffer; // 毎チャンク確保し直さないよう使い回す

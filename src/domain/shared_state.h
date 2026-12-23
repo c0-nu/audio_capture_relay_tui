@@ -60,6 +60,10 @@ namespace acr {
         std::atomic<std::uint64_t> capture_waits{0};
         std::atomic<std::uint64_t> overflow_trims{0};          // times the ring buffer hit its safety-net cap
 
+        // リアルタイム優先度になったスレッドの数。中継中は 4(capture / playback と、それぞれの
+        // libpulse の通信スレッド)、--no-relay では 2。0 なら rtkit に頼めなかった。
+        std::atomic<int> realtime_threads{0};
+
         std::atomic<float> volume{1.0f};
         std::atomic<bool> muted{false};
         // 主表示の種類・描き方・一時停止・詳細の開閉は表示スレッドしか触らないので、

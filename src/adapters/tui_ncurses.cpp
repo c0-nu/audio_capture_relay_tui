@@ -540,6 +540,7 @@ namespace acr {
 
             std::ostringstream stream;
             stream << "Stream  chunk " << cfg.chunk_ms << "ms | frames " << st.frames_captured.load()
+            << " | rt threads " << st.realtime_threads.load()
             << " | errors " << st.errors.count();
             lines.push_back(stream.str());
 

@@ -61,12 +61,16 @@ if(ACR_BUILD_APP)
 
     pkg_check_modules(NCURSESW REQUIRED IMPORTED_TARGET ncursesw)
 
+    # 任意。あれば rtkit へリアルタイム優先度を頼む。無くても動く(負荷中に途切れやすくなるだけ)。
+    pkg_check_modules(DBUS IMPORTED_TARGET dbus-1)
+
     # adapters/ … 副作用(PulseAudio / ncurses / 標準出力)
     set(ADAPTER_SOURCES
         src/adapters/plain_status.cpp
         src/adapters/pulse_capture.cpp
         src/adapters/pulse_playback.cpp
         src/adapters/pulse_device_lister.cpp
+        src/adapters/realtime.cpp
         src/adapters/layout_store.cpp
         src/adapters/tui_ncurses.cpp
     )
@@ -89,6 +93,11 @@ if(ACR_BUILD_APP)
         PkgConfig::PULSE
         PkgConfig::NCURSESW
     )
+
+    if(DBUS_FOUND)
+        target_link_libraries(audio_capture_relay PRIVATE PkgConfig::DBUS)
+        target_compile_definitions(audio_capture_relay PRIVATE ACR_HAVE_DBUS)
+    endif()
 
     target_compile_options(audio_capture_relay PRIVATE
         -Wall -Wextra -Wpedantic

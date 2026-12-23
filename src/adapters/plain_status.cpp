@@ -33,6 +33,7 @@ namespace acr {
             << " peakL=" << format_db(st.peak_l.load())
             << " peakR=" << format_db(st.peak_r.load())
             << " frames=" << st.frames_captured.load()
+            << " rt=" << st.realtime_threads.load()
             << " errors=" << st.errors.count();
 
             // 中継していないときはリングもサーバ側キューも使っていない。
