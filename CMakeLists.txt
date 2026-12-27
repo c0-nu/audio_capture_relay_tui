@@ -5,6 +5,13 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# 種別の指定が無ければ Release。空のままだと最適化なしになり、CPU 使用率が 2 倍近くになる。
+# FORCE は、以前に空のまま作った build/ のキャッシュも直すため(指定済みの値は触らない)。
+get_property(ACR_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(NOT ACR_MULTI_CONFIG AND NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "ビルド種別" FORCE)
+endif()
+
 option(ACR_BUILD_APP "本体(PulseAudio / ncurses が要る)をビルドする" ON)
 option(ACR_BUILD_TESTS "domain のテストをビルドする(本体とは独立)" OFF)
 
@@ -106,6 +113,7 @@ if(ACR_BUILD_APP)
     # --version で出す文字列。生成ファイルを増やさずに済ませる。
     target_compile_definitions(audio_capture_relay PRIVATE
         ACR_VERSION="${PROJECT_VERSION}"
+        NCURSES_WIDECHAR=1 # cchar_t を使う。ヘッダ任せだと libc の既定マクロ次第になる
     )
 
     # パッケージから入れられるように。prefix は cmake --install --prefix で変えられる。

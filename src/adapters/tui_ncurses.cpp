@@ -16,6 +16,7 @@
 #include <ncurses.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <iomanip>
@@ -67,6 +68,7 @@ namespace acr {
             bool bins_ready = false;
             std::vector<float> columns;     // スペクトラム: ドット列ごとの振幅
             BrailleBuffer render;
+            std::vector<cchar_t> row;       // 点字 1 行ぶん(ncurses へ渡す形)
         };
 
         bool reads_wave(PaneKind k) { return k == PaneKind::Waveform; }
@@ -564,9 +566,32 @@ namespace acr {
             }
         }
 
-        void draw_braille(tiling::Rect body, const BrailleBuffer& render) {
-            for (int i = 0; i < static_cast<int>(render.lines.size()) && i < body.h; ++i) {
-                mvaddstr(body.y + i, body.x, render.lines[static_cast<std::size_t>(i)].c_str());
+        // ドットのビット(0〜255)-> ncurses のセル。setlocale の後に初めて呼ばれること。
+        const std::array<cchar_t, 256>& braille_cells() {
+            static const std::array<cchar_t, 256> table = [] {
+                std::array<cchar_t, 256> t{};
+                for (std::size_t i = 0; i < t.size(); ++i) {
+                    const wchar_t text[2] = {static_cast<wchar_t>(0x2800 + i), L'\0'};
+                    setcchar(&t[i], text, A_NORMAL, 0, nullptr);
+                }
+                return t;
+            }();
+            return table;
+        }
+
+        // sc.render を body の幅で描く(render_braille_* に渡した cols は body.w であること)。
+        // UTF-8 の lines を mvaddstr で渡すと、1 文字ずつの解釈に 200x43 で約 1.6ms かかり、
+        // 表示スレッドの負荷の大半になる(実測)。変換済みのセルを行ごと渡せば約 0.1ms。
+        void draw_braille(tiling::Rect body, Scratch& sc) {
+            if (body.w <= 0) return;
+            const auto& table = braille_cells();
+            const std::size_t cols = static_cast<std::size_t>(body.w);
+            const std::vector<unsigned char>& cells = sc.render.cells;
+            sc.row.resize(cols);
+            for (int y = 0; y < body.h && (static_cast<std::size_t>(y) + 1) * cols <= cells.size(); ++y) {
+                const std::size_t first = static_cast<std::size_t>(y) * cols;
+                for (std::size_t x = 0; x < cols; ++x) sc.row[x] = table[cells[first + x]];
+                mvadd_wchnstr(body.y + y, body.x, sc.row.data(), body.w);
             }
         }
 
@@ -589,7 +614,7 @@ namespace acr {
                 title << "waveform (mono) [" << waveform_style_name(p.style) << "] ["
                       << display_gain_label(p.gain_level, gain) << "]";
                 render_braille_waveform(h.wave, body.w, body.h, p.style, sc.render, gain);
-                draw_braille(body, sc.render);
+                draw_braille(body, sc);
                 break;
             }
             case PaneKind::Scope: {
@@ -603,7 +628,7 @@ namespace acr {
                       << display_gain_label(p.gain_level, gain) << "]";
                 if (!trig.triggered) title << " [no trigger]";
                 render_braille_waveform(sc.scope, body.w, body.h, p.style, sc.render, gain);
-                draw_braille(body, sc.render);
+                draw_braille(body, sc);
                 break;
             }
             case PaneKind::Lissajous: {
@@ -611,7 +636,7 @@ namespace acr {
                 title << "lissajous [" << lissajous_mode_label(p.lissajous) << "] ["
                       << display_gain_label(p.gain_level, gain) << "]";
                 render_braille_lissajous(h.samples, body.w, body.h, p.lissajous, gain, sc.render);
-                draw_braille(body, sc.render);
+                draw_braille(body, sc);
                 break;
             }
             case PaneKind::Pan: {
@@ -622,7 +647,7 @@ namespace acr {
                 const float gain = applied_gain(p, rt, pan_peak(h.samples, p.pan), gain_dt);
                 title << "pan [" << pan_mode_label(p.pan) << "] [" << display_gain_label(p.gain_level, gain) << "]";
                 render_braille_pan(h.samples, body.w, plot_rows, p.pan, gain, sc.render);
-                draw_braille(body, sc.render);
+                draw_braille(body, sc);
                 if (axis) {
                     color_on(COLOR_INFO);
                     mvaddstr(body.y + plot_rows, body.x, pan_axis(body.w, p.pan).c_str());
@@ -658,7 +683,7 @@ namespace acr {
                 title << "spectrum (mono) [" << spectrum_style_name(p.spectrum) << "] ["
                       << display_gain_label(p.gain_level, gain) << "]";
                 render_braille_spectrum(rt.held_db, body.w, plot_rows, p.spectrum, gain, sc.render);
-                draw_braille(body, sc.render);
+                draw_braille(body, sc);
                 if (axis) {
                     color_on(COLOR_INFO);
                     mvaddstr(body.y + plot_rows, body.x, spectrum_axis(body.w).c_str());

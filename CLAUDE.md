@@ -135,6 +135,8 @@ Catch2 v3 はシステムにあればそれを使い、無ければ FetchContent
 `ParsedArgs`(`options` + `exit_code`)を返す。ここを `optional` に戻さないこと
 (戻すと `--help` がエラー扱いになる)。
 
+- ビルド種別を指定しなければ Release になる(`CMakeLists.txt`)。2026-12-27 までは空 = 最適化なしだった。
+  デバッガで追うときは `-DCMAKE_BUILD_TYPE=Debug` を付ける。
 - 警告は `-Wall -Wextra -Wpedantic`。**警告ゼロを維持する。**
 - ソースを増やしたら `CMakeLists.txt` の `DOMAIN_SOURCES` / `ADAPTER_SOURCES` / `APP_SOURCES`
   のどれかに追加する(glob は使わない)。テストを増やしたら `acr_tests` にも足す。
@@ -333,6 +335,10 @@ S16LE / 48000Hz / 2ch 固定(`domain/audio_format.h`)。可変にする予定は
 - 端末幅での切り詰めは必ず `shorten()`。**セル幅で数える**(日本語は 1 文字 2 セル)。
   バイト数で切ると、日本語のデバイス名が余白を残したまま `...` になる。`substr` を直接使わない。
 - 波形は Unicode 点字(U+2800〜)。1 セル = 横 2 × 縦 4 ドット。
+- 点字を画面へ出すのは `draw_braille`(変換済みの `cchar_t` を `mvadd_wchnstr` で行ごと渡す)。
+  **`mvaddstr` に戻さないこと。** 1 文字ずつの UTF-8 の解釈に 200x43 で約 1.6ms / フレームかかり、
+  表示スレッドの負荷の大半を占めていた(2026-12-27 に実測。今は約 0.1ms)。
+  音のスレッドは全部合わせて 1〜1.5% なので、軽くするならまず表示側を見る。
 - 波形の履歴は生サンプルではなく **min/max のエンベロープ**(`WaveBucket`)で持つ。
   生で持つと表示のたびに 4 秒分(768KB)を複製することになり、しかも列ごとに 1 点だけ
   拾う描き方はピークを取りこぼす。列に複数バケットが対応するときは min/max を取ること。
@@ -531,8 +537,8 @@ graph quantum とは別枠なので force-quantum では動かない。**「quan
 ### コミットには Co-Authored-By を付ける
 
 AI が書いていることを隠さない方針(2026-08-24 に決定)。コミットメッセージの末尾に
-`Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` を入れること
-(名前は実際に書いたモデルに合わせる。2026-12-01 に 5 → 5.5。過去のコミットの表記は直さない)。
+`Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>` を入れること
+(名前は実際に書いたモデルに合わせる。2026-12-01 に 5 → 5.5、12-27 に 5.6。過去のコミットの表記は直さない)。
 README.md / README.ja.md の末尾にも同趣旨の節がある(免責込み)ので、
 **分担の書きぶりを変えたくなったら両方を揃えること**。
 
