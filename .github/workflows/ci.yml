@@ -34,7 +34,7 @@ jobs:
             deps: >-
               apt-get update &&
               DEBIAN_FRONTEND=noninteractive apt-get install -y
-              build-essential cmake ninja-build pkg-config libpulse-dev libncurses-dev
+              build-essential cmake ninja-build pkg-config libpulse-dev libncurses-dev libdbus-1-dev
           - name: Debian 12
             image: debian:12
             deps: >-
@@ -45,7 +45,7 @@ jobs:
             image: fedora:41
             deps: >-
               dnf install -y gcc-c++ cmake ninja-build pkgconf-pkg-config
-              pulseaudio-libs-devel ncurses-devel
+              pulseaudio-libs-devel ncurses-devel dbus-devel
           - name: Arch
             image: archlinux:latest
             deps: >-
@@ -59,6 +59,7 @@ jobs:
             deps: >-
               apk add --no-cache build-base cmake ninja-build ninja-is-really-ninja
               pkgconf pulseaudio-dev ncurses-dev
+    # dbus-1 は任意の依存。Ubuntu / Fedora / Arch は有り、Debian / Alpine は無しで両方の経路を通す。
     steps:
       - uses: actions/checkout@v5
       # actions/checkout はホスト側で済ませ、ビルドだけコンテナで回す。

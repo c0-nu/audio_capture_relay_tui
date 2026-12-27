@@ -29,23 +29,26 @@ Latency 60 / 60ms  ring 34 + out 24  drift +0ms
 - A PulseAudio-compatible server (PulseAudio, or PipeWire with `pipewire-pulse`)
 - C++20 compiler, CMake ≥ 3.16
 - `libpulse`, `ncursesw`
+- Optional: `libdbus` (`dbus-1`) at build time and `rtkit` at run time. With both, the audio
+  threads ask for real-time priority; without them everything works at normal priority.
+  The details pane (`d`) shows how many threads got it (`rt threads`).
 
 Arch / CachyOS:
 
 ```bash
-sudo pacman -S --needed base-devel cmake ninja pkgconf libpulse ncurses
+sudo pacman -S --needed base-devel cmake ninja pkgconf libpulse ncurses dbus
 ```
 
 Debian / Ubuntu:
 
 ```bash
-sudo apt install build-essential cmake ninja-build pkg-config libpulse-dev libncursesw5-dev
+sudo apt install build-essential cmake ninja-build pkg-config libpulse-dev libncursesw5-dev libdbus-1-dev
 ```
 
 Fedora:
 
 ```bash
-sudo dnf install gcc-c++ cmake ninja-build pkgconf-pkg-config pulseaudio-libs-devel ncurses-devel
+sudo dnf install gcc-c++ cmake ninja-build pkgconf-pkg-config pulseaudio-libs-devel ncurses-devel dbus-devel
 ```
 
 ## Build

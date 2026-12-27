@@ -15,22 +15,26 @@
 
 ## 依存関係
 
+下のコマンドのうち `dbus` は任意です。ビルド時に `dbus-1` があり、実行時に `rtkit` が動いていれば、
+音のスレッドをリアルタイム優先度にします。無くても普通の優先度で動きます
+(上がった本数は詳細表示 `d` の `rt threads` に出ます)。
+
 Arch / CachyOS:
 
 ```bash
-sudo pacman -S --needed base-devel cmake ninja pkgconf libpulse ncurses pavucontrol
+sudo pacman -S --needed base-devel cmake ninja pkgconf libpulse ncurses dbus pavucontrol
 ```
 
 Ubuntu / Debian:
 
 ```bash
-sudo apt install build-essential cmake ninja-build pkg-config libpulse-dev libncursesw5-dev
+sudo apt install build-essential cmake ninja-build pkg-config libpulse-dev libncursesw5-dev libdbus-1-dev
 ```
 
 Fedora:
 
 ```bash
-sudo dnf install gcc-c++ cmake ninja-build pkgconf-pkg-config pulseaudio-libs-devel ncurses-devel
+sudo dnf install gcc-c++ cmake ninja-build pkgconf-pkg-config pulseaudio-libs-devel ncurses-devel dbus-devel
 ```
 
 ## ビルド
